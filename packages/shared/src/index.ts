@@ -12,6 +12,7 @@ export * from './domain/cohort-display';
 export * from './domain/password-policy';
 export * from './domain/campus';
 export * from './domain/campus-analysis';
+export * from './domain/self-practice';
 export * from './domain/campus-daily-report';
 export * from './domain/attempts-analysis';
 export * from './domain/infosys-analysis';

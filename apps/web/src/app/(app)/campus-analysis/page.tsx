@@ -47,6 +47,13 @@ const fmtDate = (iso: string): string => {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 
+const fmtAsOf = (iso: string | null | undefined): string => {
+  if (!iso) return 'unknown';
+  return new Date(iso).toLocaleString('en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata',
+  }) + ' IST';
+};
+
 const BAND_STYLES: Record<string, { bg: string; text: string }> = {
   'On Track': { bg: 'bg-green-100', text: 'text-green-800' },
   'Struggling with Skill': { bg: 'bg-blue-100', text: 'text-blue-800' },
@@ -463,6 +470,15 @@ export default function CampusAnalysisPage() {
                           >
                             Weekly
                           </th>
+                          {data.practice && (
+                            <th
+                              colSpan={2}
+                              className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
+                              title={`Different problems with an accepted submission from ${data.practice.from} to ${data.practice.to} (Monday of that week up to the end date). 'Own' = solved problems that were not assigned that week.`}
+                            >
+                              Practice {fmtDate(data.practice.from)}–{fmtDate(data.practice.to)}
+                            </th>
+                          )}
                           <th
                             className="sticky right-0 z-30 w-[160px] min-w-[160px] max-w-[160px] border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-1.5 text-left text-xs font-semibold"
                             rowSpan={2}
@@ -497,6 +513,22 @@ export default function CampusAnalysisPage() {
                           <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]">
                             Solved
                           </th>
+                          {data.practice && (
+                            <>
+                              <th
+                                className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
+                                title="Different problems solved this week so far, assigned or not."
+                              >
+                                All
+                              </th>
+                              <th
+                                className="border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
+                                title="Of those, problems that were not assigned to this student this week: their own practice."
+                              >
+                                Own
+                              </th>
+                            </>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
@@ -546,6 +578,19 @@ export default function CampusAnalysisPage() {
                               <td className="px-1.5 py-2 text-center tabular-nums text-xs font-medium">
                                 {s.weekly.solved}/{s.weekly.assigned}
                               </td>
+                              {data.practice && (
+                                <>
+                                  <td
+                                    className="border-l border-[var(--color-border)] px-1.5 py-2 text-center tabular-nums text-xs font-medium"
+                                    title={s.practice ? `${s.practice.solvedAll} different problems solved this week so far (${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} not). A minimum.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
+                                  >
+                                    {s.practice ? s.practice.solvedAll : <span className="text-[var(--color-fg-muted)]">—</span>}
+                                  </td>
+                                  <td className={`px-1.5 py-2 text-center tabular-nums text-xs ${s.practice && s.practice.ownPractice > 0 ? 'font-semibold text-blue-600' : 'font-medium'}`}>
+                                    {s.practice ? s.practice.ownPractice : <span className="text-[var(--color-fg-muted)]">—</span>}
+                                  </td>
+                                </>
+                              )}
                               {/* Sticky band column */}
                               <td className="sticky right-0 z-20 w-[160px] min-w-[160px] max-w-[160px] border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2 py-2 group-hover:bg-[var(--color-surface-sunken)]">
                                 <span
@@ -561,6 +606,15 @@ export default function CampusAnalysisPage() {
                       </tbody>
                     </table>
                   </div>
+                )}
+                {data.practice && filteredStudents.length > 0 && (
+                  <p className="border-t border-[var(--color-border)] px-3 py-2 text-[11px] text-[var(--color-fg-muted)]">
+                    <span className="font-medium">Practice columns:</span> different problems with an accepted submission,{' '}
+                    {fmtDate(data.practice.from)}–{fmtDate(data.practice.to)}. <span className="font-medium">Own</span> = solved
+                    problems that were not assigned to the student that week. These are <span className="font-medium">minimums</span>:
+                    LeetCode only exposes a student&apos;s latest 20 submissions per sync, so heavy submitters can be undercounted.
+                    Data as of last sync: {fmtAsOf(data.practice.dataAsOf)}. Informational only, not part of bands or rates.
+                  </p>
                 )}
               </div>
             </Card>

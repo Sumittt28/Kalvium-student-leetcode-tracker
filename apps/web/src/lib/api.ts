@@ -17,6 +17,16 @@ interface CodingHoursStudentDay {
   solved: number;
   solveRate: number | null;
 }
+/**
+ * Own practice for one student, Monday of the selected end date's week up to that date:
+ * different problems with an accepted submission, split into assigned that week and not.
+ * Informational only. Never part of a band or a rate.
+ */
+export interface CodingHoursPractice {
+  solvedAll: number;
+  solvedAssigned: number;
+  ownPractice: number;
+}
 interface CodingHoursStudent {
   studentId: string;
   name: string;
@@ -33,6 +43,8 @@ interface CodingHoursStudent {
   };
   band: string;
   bandReason: string;
+  /** Absent from older API responses; null when the student's LeetCode data can't be read. */
+  practice?: CodingHoursPractice | null;
 }
 interface CodingHoursDailyRow {
   date: string;
@@ -58,6 +70,8 @@ export interface CodingHoursOverview {
   dailyBreakdown: CodingHoursDailyRow[];
   students: CodingHoursStudent[];
   bandDefinitions: { band: string; rule: string; description: string }[];
+  /** The window the practice columns cover. Absent or null: do not render the columns. */
+  practice?: { from: string; to: string; weekEnd: string; dataAsOf: string | null } | null;
 }
 
 import type {

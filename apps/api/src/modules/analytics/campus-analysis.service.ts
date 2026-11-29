@@ -41,6 +41,9 @@ import {
   type DayKey,
   type StudentAnalysis,
   type StudentWeek,
+  practiceWindow,
+  summarisePractice,
+  type StudentPractice,
 } from '@dsa/shared';
 
 import { PrismaService } from '../../infra/prisma/prisma.service';
@@ -1040,6 +1043,11 @@ export class CampusAnalysisService {
       });
     }
 
+    // --- Own practice (informational): what students solve beyond the assigned set ---
+    // A failure here must never take the existing screen down, so it is isolated: on any
+    // error the new columns are simply absent and every other figure is untouched.
+    const practice = await this.loadSelfPractice(studentIds, range.to);
+
     // --- Banner 3: Student-wise data (build first, aggregate up) ---
     const pct = (num: number, den: number): number | null => den > 0 ? Math.round((num / den) * 1000) / 10 : null;
 
@@ -1125,6 +1133,9 @@ export class CampusAnalysisService {
         },
         band,
         bandReason,
+        // Null when we cannot read this student's LeetCode (no handle, private, never synced):
+        // "0" there would wrongly say "did nothing", when the truth is "we cannot see".
+        practice: dataAvailable ? (practice?.byStudent.get(s.id) ?? null) : null,
       };
     });
 
@@ -1180,6 +1191,70 @@ export class CampusAnalysisService {
       dailyBreakdown,
       students: studentRows,
       bandDefinitions: CODING_HOURS_BAND_DEFINITIONS,
+      practice: practice?.meta ?? null,
     };
+  }
+
+  /**
+   * "Own practice" for every student, for the Monday-to-Sunday week containing `asOf`, counted
+   * up to `asOf`. See `@dsa/shared` `self-practice` for the definitions and their limits.
+   *
+   * Two reads for the whole campus (accepted submissions in the window; problems assigned
+   * that week), then one pure function. Returns null instead of throwing.
+   */
+  private async loadSelfPractice(
+    studentIds: string[],
+    asOf: string,
+  ): Promise<{
+    byStudent: Map<string, StudentPractice>;
+    meta: { from: string; to: string; weekEnd: string; dataAsOf: string | null };
+  } | null> {
+    try {
+      const window = practiceWindow(asOf);
+
+      const [submissions, assigned, lastSync] = await Promise.all([
+        this.prisma.$queryRaw<{ studentId: string; titleSlug: string; dayKey: string }[]>`
+          SELECT DISTINCT x."studentId", x."titleSlug", x."dayKey"
+          FROM "submissions" x
+          WHERE x."studentId" = ANY(${studentIds}::uuid[])
+            AND x."status"::text = 'ACCEPTED'
+            AND x."dayKey" >= ${window.from}
+            AND x."dayKey" <= ${window.to}
+        `,
+        this.prisma.$queryRaw<{ studentId: string; titleSlug: string }[]>`
+          SELECT DISTINCT ds."studentId", p."titleSlug"
+          FROM "daily_statuses" ds
+          JOIN "daily_problem_statuses" dps ON dps."dailyStatusId" = ds.id
+          JOIN "problems" p ON p.id = dps."problemId"
+          WHERE ds."studentId" = ANY(${studentIds}::uuid[])
+            AND ds."dayKey" >= ${window.weekStart}
+            AND ds."dayKey" <= ${window.weekEnd}
+        `,
+        this.prisma.syncJob.findFirst({
+          where: { status: { in: ['COMPLETED', 'COMPLETED_WITH_ERRORS'] }, finishedAt: { not: null } },
+          orderBy: { finishedAt: 'desc' },
+          select: { finishedAt: true },
+        }),
+      ]);
+
+      const byStudent = summarisePractice({
+        studentIds,
+        window,
+        submissions: submissions.map((r) => ({ ...r, status: 'ACCEPTED' })),
+        assigned,
+      });
+      return {
+        byStudent,
+        meta: {
+          from: window.from,
+          to: window.to,
+          weekEnd: window.weekEnd,
+          dataAsOf: lastSync?.finishedAt ? lastSync.finishedAt.toISOString() : null,
+        },
+      };
+    } catch (error) {
+      this.logger.warn(`Own-practice columns skipped: ${(error as Error).message}`);
+      return null;
+    }
   }
 }
