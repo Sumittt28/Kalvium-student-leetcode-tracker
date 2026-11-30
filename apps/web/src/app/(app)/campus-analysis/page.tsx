@@ -22,6 +22,8 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Users, BookOpen, Target, CheckCircle, Search, AlertTriangle } from 'lucide-react';
 
+import { PRACTICE_COLUMN_DEFINITIONS, PRACTICE_COLUMN_NOTES } from '@dsa/shared';
+
 import { api, type CodingHoursOverview } from '@/lib/api';
 import {
   Button,
@@ -374,7 +376,7 @@ export default function CampusAnalysisPage() {
             <Card>
               <CardHeader
                 title="Student-wise Weekly Performance"
-                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding)."
+                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding). The Practice columns show what students solve beyond the assigned set."
               />
               <div className="px-5 pb-4">
                 {/* Band summary pills */}
@@ -426,6 +428,38 @@ export default function CampusAnalysisPage() {
                   </div>
                 </details>
 
+                {/* Practice legend — what the Total / Others columns mean. Open by default. */}
+                {data.practice && (
+                  <details open className="mb-4 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2">
+                    <summary className="cursor-pointer text-xs font-medium text-[var(--color-fg-muted)]">
+                      What do the Practice columns mean?
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      {PRACTICE_COLUMN_DEFINITIONS.map((def) => (
+                        <div key={def.term} className="flex items-start gap-2">
+                          <span
+                            className={`mt-0.5 inline-block min-w-[3.25rem] flex-shrink-0 rounded-full px-2 py-0.5 text-center text-[10px] font-medium ${
+                              def.term === 'Others' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-700'
+                            }`}
+                          >
+                            {def.term}
+                          </span>
+                          <div className="text-xs text-[var(--color-fg-muted)]">
+                            <span className="font-medium text-[var(--color-fg)]">{def.rule}.</span>{' '}
+                            {def.description}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[11px] text-[var(--color-fg-muted)]">
+                      {PRACTICE_COLUMN_NOTES.map((note) => (
+                        <li key={note}>{note}</li>
+                      ))}
+                      <li>Data as of last sync: {fmtAsOf(data.practice.dataAsOf)}.</li>
+                    </ul>
+                  </details>
+                )}
+
                 {/* Search */}
                 <div className="relative mb-4 max-w-xs">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[var(--color-fg-muted)]" />
@@ -474,7 +508,7 @@ export default function CampusAnalysisPage() {
                             <th
                               colSpan={2}
                               className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
-                              title={`Different problems with an accepted submission from ${data.practice.from} to ${data.practice.to} (Monday of that week up to the end date). 'Own' = solved problems that were not assigned that week.`}
+                              title={`Practice, ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Others = solved problems that were not assigned.`}
                             >
                               Practice {fmtDate(data.practice.from)}–{fmtDate(data.practice.to)}
                             </th>
@@ -517,15 +551,15 @@ export default function CampusAnalysisPage() {
                             <>
                               <th
                                 className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
-                                title="Different problems solved this week so far, assigned or not."
+                                title={PRACTICE_COLUMN_DEFINITIONS[0]!.rule}
                               >
-                                All
+                                Total
                               </th>
                               <th
                                 className="border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
-                                title="Of those, problems that were not assigned to this student this week: their own practice."
+                                title={PRACTICE_COLUMN_DEFINITIONS[1]!.rule}
                               >
-                                Own
+                                Others
                               </th>
                             </>
                           )}
@@ -582,7 +616,7 @@ export default function CampusAnalysisPage() {
                                 <>
                                   <td
                                     className="border-l border-[var(--color-border)] px-1.5 py-2 text-center tabular-nums text-xs font-medium"
-                                    title={s.practice ? `${s.practice.solvedAll} different problems solved this week so far (${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} not). A minimum.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
+                                    title={s.practice ? `Total ${s.practice.solvedAll}: ${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} others. A minimum.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
                                   >
                                     {s.practice ? s.practice.solvedAll : <span className="text-[var(--color-fg-muted)]">—</span>}
                                   </td>
@@ -609,11 +643,9 @@ export default function CampusAnalysisPage() {
                 )}
                 {data.practice && filteredStudents.length > 0 && (
                   <p className="border-t border-[var(--color-border)] px-3 py-2 text-[11px] text-[var(--color-fg-muted)]">
-                    <span className="font-medium">Practice columns:</span> different problems with an accepted submission,{' '}
-                    {fmtDate(data.practice.from)}–{fmtDate(data.practice.to)}. <span className="font-medium">Own</span> = solved
-                    problems that were not assigned to the student that week. These are <span className="font-medium">minimums</span>:
-                    LeetCode only exposes a student&apos;s latest 20 submissions per sync, so heavy submitters can be undercounted.
-                    Data as of last sync: {fmtAsOf(data.practice.dataAsOf)}. Informational only, not part of bands or rates.
+                    Practice {fmtDate(data.practice.from)}&ndash;{fmtDate(data.practice.to)}: <span className="font-medium">Total</span> and{' '}
+                    <span className="font-medium">Others</span> are minimums, as of the last sync ({fmtAsOf(data.practice.dataAsOf)}).
+                    See &ldquo;What do the Practice columns mean?&rdquo; above. Not part of bands or rates.
                   </p>
                 )}
               </div>

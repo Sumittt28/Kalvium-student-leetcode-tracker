@@ -1,8 +1,8 @@
 /**
- * "Own practice" — how much a student solves on LeetCode beyond what Coding Hours gave them.
+ * "Total" and "Others" — how much a student solves on LeetCode beyond what Coding Hours gave them.
  *
- * Shown as two extra columns next to the weekly figures on Campus Analysis. It answers one
- * question for a mentor: is this student practising on their own, even when they are not
+ * Shown as two extra columns ("Total" and "Others") next to the weekly figures on Campus
+ * Analysis. It answers one question for a mentor: is this student practising on their own, even when they are not
  * doing the assigned set? It is **informational only**: it never feeds a performance band, a
  * solve or attempt rate, a score or a leaderboard.
  *
@@ -10,13 +10,14 @@
  *
  *  * **Window**: the Monday-to-Sunday calendar week containing the selected end date, counted
  *    up to (and including) that end date. "This week, till that date".
- *  * **Solved (all)**: the number of *different* problems the student had an accepted
+ *  * **Total**: the number of *different* problems the student had an accepted
  *    submission for inside the window. Different problems, not accepted submissions: solving
  *    one problem six times is one problem, so re-submitting cannot inflate the figure.
  *  * **Assigned set**: every problem the student was given on any day of that same
  *    Monday-to-Sunday week, including days after the end date (solving tomorrow's set early
  *    is still working on assigned problems, not "own practice").
- *  * **Own practice**: solved problems that are not in the assigned set.
+ *  * **Others** (`ownPractice` in code): solved problems that are not in the assigned set.
+ *    Total - Others = assigned problems solved.
  *
  * Limits, which the UI states next to the figure
  *
@@ -131,3 +132,53 @@ export function summarisePractice(input: {
   }
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Wording shown to people reading the table
+// ---------------------------------------------------------------------------
+
+export interface PracticeColumnDefinition {
+  /** The column heading, exactly as it appears in the table. */
+  term: string;
+  /** One short bold sentence (no trailing full stop; the UI adds it). */
+  rule: string;
+  description: string;
+}
+
+/**
+ * What each Practice column means, in plain language. One source for the legend box, the
+ * column tooltips and the tests, so they cannot disagree.
+ */
+export const PRACTICE_COLUMN_DEFINITIONS: readonly PracticeColumnDefinition[] = [
+  {
+    term: 'Total',
+    rule: 'Different problems solved this week, up to the End Date',
+    description:
+      'Every different LeetCode problem the student has an accepted solution for, from Monday up to ' +
+      'the End Date (today, if the End Date is today). It includes assigned and non-assigned problems, ' +
+      'and a problem solved several times counts once. It is not the same as the "Solved" column, which ' +
+      'counts only assigned questions over the selected dates.',
+  },
+  {
+    term: 'Others',
+    rule: 'Solved problems that were not assigned',
+    description:
+      'Problems the student solved outside the questions Coding Hours gave them that week, so their ' +
+      'self-started practice. Assigned problems, even if solved early or late, are not counted here. ' +
+      'Total \u2212 Others = assigned problems solved.',
+  },
+  {
+    term: '\u2014',
+    rule: 'LeetCode data could not be read',
+    description:
+      'The profile is private, missing or unreadable, so the figure is unknown. It does not mean zero.',
+  },
+];
+
+/** Cautions shown under the definitions. */
+export const PRACTICE_COLUMN_NOTES: readonly string[] = [
+  "Window: Monday of the End Date's week, up to the End Date.",
+  "A minimum: LeetCode only exposes a student's latest 20 submissions per sync, so students who " +
+    'submit a lot can be undercounted.',
+  'Activity, not learning: these columns never affect bands, rates, scores or the leaderboard.',
+];

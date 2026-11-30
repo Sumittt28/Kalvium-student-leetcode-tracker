@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { practiceWindow, summarisePractice, type PracticeSubmission } from './self-practice';
+import {
+  PRACTICE_COLUMN_DEFINITIONS,
+  PRACTICE_COLUMN_NOTES,
+  practiceWindow,
+  summarisePractice,
+  type PracticeSubmission,
+} from './self-practice';
 
 const sub = (studentId: string, titleSlug: string, dayKey: string, status = 'ACCEPTED'): PracticeSubmission => ({
   studentId,
@@ -104,5 +110,34 @@ describe('summarisePractice', () => {
   it('ignores submissions from students that were not asked about', () => {
     const r = summarisePractice({ studentIds: ['a'], window, submissions: [sub('zzz', 'p', '2026-11-24')], assigned: [] });
     expect([...r.keys()]).toEqual(['a']);
+  });
+});
+
+describe('practice column wording', () => {
+  it('defines exactly the columns in the table: Total, Others, and the dash', () => {
+    expect(PRACTICE_COLUMN_DEFINITIONS.map((d) => d.term)).toEqual(['Total', 'Others', '\u2014']);
+  });
+
+  it('every definition has a rule and an explanation, with no trailing full stop on the rule', () => {
+    for (const d of PRACTICE_COLUMN_DEFINITIONS) {
+      expect(d.rule.length).toBeGreaterThan(5);
+      expect(d.description.length).toBeGreaterThan(20);
+      expect(d.rule.endsWith('.')).toBe(false);
+    }
+  });
+
+  it('says what readers most need to know: this week up to the End Date, assigned vs not, unknown is not zero', () => {
+    const text = PRACTICE_COLUMN_DEFINITIONS.map((d) => `${d.rule} ${d.description}`).join(' ');
+    expect(text).toContain('End Date');
+    expect(text).toContain('not assigned');
+    expect(text).toContain('does not mean zero');
+    expect(text).toContain('Total \u2212 Others');
+  });
+
+  it('warns that the figures are minimums and are not a score', () => {
+    const notes = PRACTICE_COLUMN_NOTES.join(' ');
+    expect(notes).toContain('minimum');
+    expect(notes).toContain('20 submissions');
+    expect(notes).toContain('never affect bands');
   });
 });
