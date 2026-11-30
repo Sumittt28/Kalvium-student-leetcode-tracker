@@ -376,7 +376,7 @@ export default function CampusAnalysisPage() {
             <Card>
               <CardHeader
                 title="Student-wise Weekly Performance"
-                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding). The Practice columns show what students solve beyond the assigned set."
+                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding). The Solved this week columns show every problem a student solved on LeetCode this week, and how many were beyond the assigned set."
               />
               <div className="px-5 pb-4">
                 {/* Band summary pills */}
@@ -428,11 +428,11 @@ export default function CampusAnalysisPage() {
                   </div>
                 </details>
 
-                {/* Practice legend — what the Total / Others columns mean. Open by default. */}
+                {/* Legend for the "Solved this week" columns (Total / Others). Open by default. */}
                 {data.practice && (
                   <details open className="mb-4 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2">
                     <summary className="cursor-pointer text-xs font-medium text-[var(--color-fg-muted)]">
-                      What do the Practice columns mean?
+                      What do the Solved this week columns mean?
                     </summary>
                     <div className="mt-3 space-y-2">
                       {PRACTICE_COLUMN_DEFINITIONS.map((def) => (
@@ -507,10 +507,10 @@ export default function CampusAnalysisPage() {
                           {data.practice && (
                             <th
                               colSpan={2}
-                              className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
-                              title={`Practice, ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Others = solved problems that were not assigned.`}
+                              className="whitespace-nowrap border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
+                              title={`Solved this week: ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Others = solved problems that were not assigned.`}
                             >
-                              Practice {fmtDate(data.practice.from)}–{fmtDate(data.practice.to)}
+                              Solved this week
                             </th>
                           )}
                           <th
@@ -643,9 +643,9 @@ export default function CampusAnalysisPage() {
                 )}
                 {data.practice && filteredStudents.length > 0 && (
                   <p className="border-t border-[var(--color-border)] px-3 py-2 text-[11px] text-[var(--color-fg-muted)]">
-                    Practice {fmtDate(data.practice.from)}&ndash;{fmtDate(data.practice.to)}: <span className="font-medium">Total</span> and{' '}
+                    Solved this week: <span className="font-medium">Total</span> and{' '}
                     <span className="font-medium">Others</span> are minimums, as of the last sync ({fmtAsOf(data.practice.dataAsOf)}).
-                    See &ldquo;What do the Practice columns mean?&rdquo; above. Not part of bands or rates.
+                    See &ldquo;What do the Solved this week columns mean?&rdquo; above. Not part of bands or rates.
                   </p>
                 )}
               </div>
