@@ -174,11 +174,3 @@ export const PRACTICE_COLUMN_DEFINITIONS: readonly PracticeColumnDefinition[] = 
       'The profile is private, missing or unreadable, so the figure is unknown. It does not mean zero.',
   },
 ];
-
-/** Cautions shown under the definitions. */
-export const PRACTICE_COLUMN_NOTES: readonly string[] = [
-  "Window: Monday of the End Date's week, up to the End Date.",
-  "A minimum: LeetCode only exposes a student's latest 20 submissions per sync, so students who " +
-    'submit a lot can be undercounted.',
-  'Activity, not learning: these columns never affect bands, rates, scores or the leaderboard.',
-];

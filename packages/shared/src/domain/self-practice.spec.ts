@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PRACTICE_COLUMN_DEFINITIONS,
-  PRACTICE_COLUMN_NOTES,
   practiceWindow,
   summarisePractice,
   type PracticeSubmission,
@@ -132,12 +131,5 @@ describe('practice column wording', () => {
     expect(text).toContain('not assigned');
     expect(text).toContain('does not mean zero');
     expect(text).toContain('Total \u2212 Others');
-  });
-
-  it('warns that the figures are minimums and are not a score', () => {
-    const notes = PRACTICE_COLUMN_NOTES.join(' ');
-    expect(notes).toContain('minimum');
-    expect(notes).toContain('20 submissions');
-    expect(notes).toContain('never affect bands');
   });
 });

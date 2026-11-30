@@ -22,7 +22,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Users, BookOpen, Target, CheckCircle, Search, AlertTriangle } from 'lucide-react';
 
-import { PRACTICE_COLUMN_DEFINITIONS, PRACTICE_COLUMN_NOTES } from '@dsa/shared';
+import { PRACTICE_COLUMN_DEFINITIONS } from '@dsa/shared';
 
 import { api, type CodingHoursOverview } from '@/lib/api';
 import {
@@ -47,13 +47,6 @@ const fmtPct = (v: number | null): string => (v === null ? '—' : `${v}%`);
 const fmtDate = (iso: string): string => {
   const d = new Date(`${iso}T00:00:00Z`);
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-};
-
-const fmtAsOf = (iso: string | null | undefined): string => {
-  if (!iso) return 'unknown';
-  return new Date(iso).toLocaleString('en-GB', {
-    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata',
-  }) + ' IST';
 };
 
 const BAND_STYLES: Record<string, { bg: string; text: string }> = {
@@ -451,12 +444,6 @@ export default function CampusAnalysisPage() {
                         </div>
                       ))}
                     </div>
-                    <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[11px] text-[var(--color-fg-muted)]">
-                      {PRACTICE_COLUMN_NOTES.map((note) => (
-                        <li key={note}>{note}</li>
-                      ))}
-                      <li>Data as of last sync: {fmtAsOf(data.practice.dataAsOf)}.</li>
-                    </ul>
                   </details>
                 )}
 
@@ -616,7 +603,7 @@ export default function CampusAnalysisPage() {
                                 <>
                                   <td
                                     className="border-l border-[var(--color-border)] px-1.5 py-2 text-center tabular-nums text-xs font-medium"
-                                    title={s.practice ? `Total ${s.practice.solvedAll}: ${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} others. A minimum.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
+                                    title={s.practice ? `Total ${s.practice.solvedAll}: ${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} others.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
                                   >
                                     {s.practice ? s.practice.solvedAll : <span className="text-[var(--color-fg-muted)]">—</span>}
                                   </td>
@@ -640,13 +627,6 @@ export default function CampusAnalysisPage() {
                       </tbody>
                     </table>
                   </div>
-                )}
-                {data.practice && filteredStudents.length > 0 && (
-                  <p className="border-t border-[var(--color-border)] px-3 py-2 text-[11px] text-[var(--color-fg-muted)]">
-                    Solved this week: <span className="font-medium">Total</span> and{' '}
-                    <span className="font-medium">Others</span> are minimums, as of the last sync ({fmtAsOf(data.practice.dataAsOf)}).
-                    See &ldquo;What do the Solved this week columns mean?&rdquo; above. Not part of bands or rates.
-                  </p>
                 )}
               </div>
             </Card>
