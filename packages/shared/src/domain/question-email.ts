@@ -355,16 +355,19 @@ export function renderQuestionEmailBody(input: {
     )
     .join('');
 
+  // Explicit paragraph spacing, so the preview in the tool and the pasted/drafted email look the same
+  // whatever stylesheet the surrounding page (or mail client) applies.
+  const para = 'margin:0 0 12px 0;';
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222;">` +
-    `<p>Dear Students,</p>` +
-    `<p>Please find below the Coding Hour practice questions for your batch for today.</p>` +
-    `<p>Please attempt the following questions and complete them as part of today's practice.</p>` +
-    `<p>Happy Coding!</p>` +
-    `<p><b>Batch - ${escapeHtml(input.batchLabel)}</b></p>` +
-    `<table style="border-collapse:collapse;width:100%;max-width:900px;">${rows}</table>` +
-    `<p>Warm regards,<br><b>${escapeHtml(input.senderName)}</b><br>${escapeHtml(input.senderTitle)}</p>` +
-    (input.logoUrl ? `<p><img src="${escapeHtml(input.logoUrl)}" alt="Kalvium" width="160" style="display:block;"></p>` : '') +
+    `<p style="${para}">Dear Students,</p>` +
+    `<p style="${para}">Please find below the Coding Hour practice questions for your batch for today.</p>` +
+    `<p style="${para}">Please attempt the following questions and complete them as part of today's practice.</p>` +
+    `<p style="${para}">Happy Coding!</p>` +
+    `<p style="${para}"><b>Batch - ${escapeHtml(input.batchLabel)}</b></p>` +
+    `<table style="border-collapse:collapse;width:100%;max-width:900px;margin:0 0 12px 0;">${rows}</table>` +
+    `<p style="${para}">Warm regards,<br><b>${escapeHtml(input.senderName)}</b><br>${escapeHtml(input.senderTitle)}</p>` +
+    (input.logoUrl ? `<p style="${para}"><img src="${escapeHtml(input.logoUrl)}" alt="Kalvium" width="160" style="display:block;"></p>` : '') +
     `</div>`;
 
   const text = [
