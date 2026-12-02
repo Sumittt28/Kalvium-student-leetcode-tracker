@@ -130,11 +130,25 @@ describe('QuestionEmailsService', () => {
     const { prisma } = fakePrisma();
     const svc = new QuestionEmailsService(prisma);
     expect((await svc.getConfig()).subjectTemplate).toContain('{batch}');
+    expect((await svc.getConfig()).testMode).toBe(true); // nothing saved yet: the safe default
     const saved = await svc.saveConfig({ cc: [{ name: 'V', email: 'V@K.com' }, { name: 'dup', email: 'v@k.com' }] });
     expect(saved.cc).toEqual([{ name: 'V', email: 'v@k.com' }]); // cleaned and de-duplicated
     expect((await svc.getConfig()).cc).toHaveLength(1);
     await expect(svc.saveConfig({ cc: [{ name: 'bad', email: 'nope' }] })).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.saveConfig({ subjectTemplate: 'No batch here' })).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.saveConfig({ defaultSignOffTitle: '  ' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('test mode: on by default, stays on unless explicitly turned off, and is reported on the day view', async () => {
+    const { prisma, settings } = fakePrisma();
+    const svc = new QuestionEmailsService(prisma);
+    expect((await svc.day(user, '2026-12-02')).testMode).toBe(true);
+    settings.set('questionEmails.config', { cc: [] }); // an older saved config with no testMode
+    expect((await svc.getConfig()).testMode).toBe(true);
+    await svc.saveConfig({ testMode: false });
+    expect((await svc.day(user, '2026-12-02')).testMode).toBe(false);
+    await svc.saveConfig({ cc: [] }); // saving something else must not flip it back
+    expect((await svc.getConfig()).testMode).toBe(false);
+    await expect(svc.saveConfig({ testMode: 'no' as never })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

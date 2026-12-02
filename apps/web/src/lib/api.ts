@@ -74,6 +74,8 @@ export interface QuestionEmailGroup {
 export interface QuestionEmailDay {
   dayKey: string;
   isSunday: boolean;
+  /** While true, "Open in Gmail" fills the message for the person clicking only. */
+  testMode: boolean;
   sender: { name: string; title: string; customTitle: string | null };
   groups: QuestionEmailGroup[];
 }

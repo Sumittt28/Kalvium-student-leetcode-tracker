@@ -79,6 +79,8 @@ export class QuestionEmailsService {
         typeof raw.defaultSignOffTitle === 'string' && raw.defaultSignOffTitle.trim()
           ? raw.defaultSignOffTitle
           : DEFAULT_QUESTION_EMAIL_CONFIG.defaultSignOffTitle,
+      // Safe by default: anything other than an explicit `false` keeps test mode on.
+      testMode: raw.testMode === false ? false : true,
     };
   }
 
@@ -106,6 +108,11 @@ export class QuestionEmailsService {
       const t = String(input.defaultSignOffTitle).trim();
       if (!t || t.length > 120) throw new BadRequestException('The default sign-off line must be 1-120 characters.');
       next.defaultSignOffTitle = t;
+    }
+
+    if (input.testMode !== undefined) {
+      if (typeof input.testMode !== 'boolean') throw new BadRequestException('Test mode must be on or off.');
+      next.testMode = input.testMode;
     }
 
     await this.prisma.setting.upsert({
@@ -218,6 +225,8 @@ export class QuestionEmailsService {
     return {
       dayKey,
       isSunday: sunday,
+      /** While true, the page fills Gmail messages for the person clicking only. */
+      testMode: config.testMode,
       sender: {
         name: me?.name ?? user.name,
         title: me?.emailSignOffTitle?.trim() || config.defaultSignOffTitle,

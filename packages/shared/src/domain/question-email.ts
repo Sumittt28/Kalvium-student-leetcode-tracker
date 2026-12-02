@@ -42,6 +42,11 @@ export interface QuestionEmailConfig {
   subjectTemplate: string;
   /** The line under a sender's name when they have not set their own. */
   defaultSignOffTitle: string;
+  /**
+   * While on, "Open in Gmail" fills the message for the person clicking only: no campus staff, no
+   * students. It is the safe default; an admin turns it off when the emails are ready to go live.
+   */
+  testMode: boolean;
 }
 
 export const DEFAULT_QUESTION_EMAIL_CONFIG: QuestionEmailConfig = {
@@ -49,6 +54,7 @@ export const DEFAULT_QUESTION_EMAIL_CONFIG: QuestionEmailConfig = {
   cc: [],
   subjectTemplate: "Coding Hours 2.0 \u2013 Today's Exercise Questions ({date}) \u2013 Batch {batch}",
   defaultSignOffTitle: 'Program & Placement Operations',
+  testMode: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -388,4 +394,52 @@ export function renderQuestionEmailBody(input: {
   ].join('\n');
 
   return { html, text };
+}
+
+// ---------------------------------------------------------------------------
+// Opening the email in Gmail
+// ---------------------------------------------------------------------------
+
+/**
+ * A Gmail "new message" link with the recipients, subject and body already filled in.
+ *
+ * Limits that shape this function:
+ *  * The body is **plain text**: a link cannot carry formatting, so the table is not in it (the page
+ *    puts the formatted version on the clipboard instead).
+ *  * Every address travels inside the link, and very long links can be refused. When the link would
+ *    exceed `maxLength` the Bcc is left out and `bccIncluded` is false, so the caller can hand the
+ *    Bcc over another way. To and Cc are never dropped.
+ *  * `accountEmail` picks which signed-in Google account opens, so a sender with a personal account
+ *    in the same browser still lands in their own Kalvium mailbox.
+ */
+export function buildGmailComposeUrl(input: {
+  accountEmail?: string | null;
+  to: readonly string[];
+  cc?: readonly string[];
+  bcc?: readonly string[];
+  subject: string;
+  body: string;
+  maxLength?: number;
+}): { url: string; length: number; bccIncluded: boolean } {
+  const maxLength = input.maxLength ?? 6500;
+  const join = (list: readonly string[] | undefined): string => (list ?? []).map((e) => e.trim()).filter(Boolean).join(',');
+  const make = (withBcc: boolean): string => {
+    const params: string[] = [];
+    if (input.accountEmail) params.push(`authuser=${encodeURIComponent(input.accountEmail)}`);
+    params.push('view=cm', 'fs=1', 'tf=1');
+    const to = join(input.to);
+    const cc = join(input.cc);
+    const bcc = withBcc ? join(input.bcc) : '';
+    if (to) params.push(`to=${encodeURIComponent(to)}`);
+    if (cc) params.push(`cc=${encodeURIComponent(cc)}`);
+    if (bcc) params.push(`bcc=${encodeURIComponent(bcc)}`);
+    params.push(`su=${encodeURIComponent(input.subject)}`);
+    params.push(`body=${encodeURIComponent(input.body)}`);
+    return `https://mail.google.com/mail/?${params.join('&')}`;
+  };
+
+  const full = make(true);
+  if (full.length <= maxLength || !join(input.bcc)) return { url: full, length: full.length, bccIncluded: true };
+  const withoutBcc = make(false);
+  return { url: withoutBcc, length: withoutBcc.length, bccIncluded: false };
 }

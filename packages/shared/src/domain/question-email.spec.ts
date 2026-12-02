@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_QUESTION_EMAIL_CONFIG,
   batchLabelFromCode,
+  buildGmailComposeUrl,
   buildQuestionEmails,
   cleanPeople,
   escapeHtml,
@@ -253,5 +254,60 @@ describe('renderQuestionEmailBody', () => {
 
   it('escapes the characters that matter', () => {
     expect(escapeHtml(`<a href="x">&'`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
+  });
+});
+
+describe('buildGmailComposeUrl', () => {
+  const base = { to: ['a@k.com', 'b@k.com'], cc: ['c@k.com'], bcc: ['s1@k.com', 's2@k.com'], subject: 'Coding Hours 2.0 \u2013 Batch 2', body: 'Dear Students,\n\nTwo Sum - https://leetcode.com/problems/two-sum/' };
+
+  it('fills every field of a Gmail compose link, in the right account', () => {
+    const { url, bccIncluded } = buildGmailComposeUrl({ ...base, accountEmail: 'laxmi.t@kalvium.com' });
+    expect(url.startsWith('https://mail.google.com/mail/?')).toBe(true);
+    expect(url).toContain('authuser=laxmi.t%40kalvium.com');
+    expect(url).toContain('view=cm');
+    expect(url).toContain('to=a%40k.com%2Cb%40k.com');
+    expect(url).toContain('cc=c%40k.com');
+    expect(url).toContain('bcc=s1%40k.com%2Cs2%40k.com');
+    expect(url).toContain('su=Coding%20Hours%202.0%20%E2%80%93%20Batch%202');
+    expect(url).toContain('body=Dear%20Students%2C%0A%0ATwo%20Sum');
+    expect(bccIncluded).toBe(true);
+  });
+
+  it('encodes characters that would otherwise break the link', () => {
+    const { url } = buildGmailComposeUrl({ ...base, subject: 'A & B #1 + more', body: 'x=1&y=2 #tag 50%' });
+    expect(url).toContain('su=A%20%26%20B%20%231%20%2B%20more');
+    expect(url).toContain('body=x%3D1%26y%3D2%20%23tag%2050%25');
+    // nothing the sender typed can add a parameter of its own
+    expect(url.split('&').filter((p) => p.startsWith('bcc=')).length).toBe(1);
+  });
+
+  it('leaves out empty fields and the account when none is given', () => {
+    const { url } = buildGmailComposeUrl({ to: ['a@k.com'], subject: 's', body: 'b' });
+    expect(url).not.toContain('cc=');
+    expect(url).not.toContain('bcc=');
+    expect(url).not.toContain('authuser');
+  });
+
+  it('drops the Bcc, and says so, when the link would be too long; To and Cc stay', () => {
+    const bcc = Array.from({ length: 400 }, (_, i) => `student.number.${i}@kalvium.community`);
+    const r = buildGmailComposeUrl({ ...base, bcc, maxLength: 4000 });
+    expect(r.bccIncluded).toBe(false);
+    expect(r.url).not.toContain('bcc=');
+    expect(r.url).toContain('to=a%40k.com');
+    expect(r.url).toContain('cc=c%40k.com');
+    expect(r.length).toBeLessThanOrEqual(4000);
+  });
+
+  it('keeps the largest real batch (77 students) inside the default limit', () => {
+    const bcc = Array.from({ length: 77 }, (_, i) => `firstname.lastname${i}.s76@kalvium.community`);
+    const to = Array.from({ length: 9 }, (_, i) => `mentor.name${i}@kalvium.com`);
+    const body = renderQuestionEmailBody({ batchLabel: '3', questions: Array.from({ length: 4 }, (_, i) => ({ title: `Some Question Title ${i}`, url: `https://leetcode.com/problems/some-question-title-${i}/` })), senderName: 'Laxmi T', senderTitle: 'Program & Placement Operations' }).text;
+    const r = buildGmailComposeUrl({ accountEmail: 'laxmi.t@kalvium.com', to, cc: ['vishnu.murali@kalvium.com', 'nanditha.raghunathan@kalvium.com'], bcc, subject: "Coding Hours 2.0 \u2013 Today's Exercise Questions (2 Dec 2026) \u2013 Batch 3", body });
+    expect(r.bccIncluded).toBe(true);
+    expect(r.length).toBeLessThan(6500);
+  });
+
+  it('defaults to test mode on', () => {
+    expect(DEFAULT_QUESTION_EMAIL_CONFIG.testMode).toBe(true);
   });
 });

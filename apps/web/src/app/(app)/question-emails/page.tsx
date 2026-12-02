@@ -14,8 +14,8 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Mail, Send } from 'lucide-react';
-import { renderQuestionEmailBody, type EmailPerson, type QuestionEmailConfig } from '@dsa/shared';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail, Send } from 'lucide-react';
+import { buildGmailComposeUrl, renderQuestionEmailBody, type EmailPerson, type QuestionEmailConfig } from '@dsa/shared';
 
 import { api, type QuestionEmailGroup, type QuestionEmailItem } from '@/lib/api';
 import { todayKey } from '@/lib/utils';
@@ -115,10 +115,20 @@ export default function QuestionEmailsPage() {
         {day.data && <SignOffBox sender={day.data.sender} />}
       </div>
 
-      <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs text-[var(--color-fg-muted)]">
-        The Gmail-draft button is being connected next. For now, use <b>Copy email</b> (keeps the table), then <b>Copy To / Cc / Bcc</b>,
-        and paste into a new message from your own address.
-      </div>
+      {day.data?.testMode ? (
+        <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            <b>Test mode is on.</b> <b>Open in Gmail</b> fills the message for <b>you only</b> (no campus staff, no students), so you can
+            check it safely. An admin turns this off in Settings when the emails are ready to go live.
+          </span>
+        </div>
+      ) : (
+        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs text-[var(--color-fg-muted)]">
+          <b className="text-[var(--color-fg)]">Live.</b> <b>Open in Gmail</b> fills the real To, Cc and Bcc in your own Gmail. Check it, then press Send.
+          The formatted table is copied to your clipboard: to use it, select the message text and paste.
+        </div>
+      )}
 
       {day.isLoading && <TableSkeleton rows={4} cols={3} />}
       {day.error && <ErrorState error={day.error} onRetry={() => void day.refetch()} />}
@@ -126,7 +136,7 @@ export default function QuestionEmailsPage() {
       {day.data && (
         <div className="space-y-6">
           {day.data.groups.map((g) => (
-            <GroupCard key={g.groupKey} group={g} dayKey={dayKey} sender={day.data.sender} />
+            <GroupCard key={g.groupKey} group={g} dayKey={dayKey} sender={day.data.sender} accountEmail={me.data?.email ?? ''} testMode={day.data.testMode} />
           ))}
         </div>
       )}
@@ -174,7 +184,7 @@ function SignOffBox({ sender }: { sender: { name: string; title: string; customT
 // One cluster
 // ---------------------------------------------------------------------------
 
-function GroupCard({ group, dayKey, sender }: { group: QuestionEmailGroup; dayKey: string; sender: { name: string; title: string } }) {
+function GroupCard({ group, dayKey, sender, accountEmail, testMode }: { group: QuestionEmailGroup; dayKey: string; sender: { name: string; title: string }; accountEmail: string; testMode: boolean }) {
   return (
     <Card>
       <CardHeader
@@ -186,7 +196,7 @@ function GroupCard({ group, dayKey, sender }: { group: QuestionEmailGroup; dayKe
       ) : (
         <div className="divide-y divide-[var(--color-border)]">
           {group.emails.map((email) => (
-            <EmailRow key={email.key} email={email} dayKey={dayKey} sender={sender} />
+            <EmailRow key={email.key} email={email} dayKey={dayKey} sender={sender} accountEmail={accountEmail} testMode={testMode} />
           ))}
         </div>
       )}
@@ -194,10 +204,11 @@ function GroupCard({ group, dayKey, sender }: { group: QuestionEmailGroup; dayKe
   );
 }
 
-function EmailRow({ email, dayKey, sender }: { email: QuestionEmailItem; dayKey: string; sender: { name: string; title: string } }) {
+function EmailRow({ email, dayKey, sender, accountEmail, testMode }: { email: QuestionEmailItem; dayKey: string; sender: { name: string; title: string }; accountEmail: string; testMode: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [showPeople, setShowPeople] = useState(false);
+  const drafted = !!email.status.draftCreatedAt;
 
   const rendered = useMemo(
     () =>
@@ -223,8 +234,59 @@ function EmailRow({ email, dayKey, sender }: { email: QuestionEmailItem; dayKey:
     else toast.error('Your browser blocked copying. Select the text and copy it by hand.');
   };
 
+  /**
+   * Open a Gmail "new message" with everything filled in, in the sender's own account.
+   *
+   * In test mode the message is addressed to the sender alone (no campus staff, no students) and
+   * marked [TEST], and nothing is recorded. Live, it carries the real To, Cc and Bcc and records
+   * that a draft was started. The window is opened first, straight from the click, so the browser
+   * does not treat it as a blocked pop-up; the clipboard is filled right after.
+   */
+  const openInGmail = (): void => {
+    const me = accountEmail.trim();
+    const test = testMode;
+    const to = test ? (me ? [me] : []) : email.to.map((p) => p.email);
+    const cc = test ? [] : email.cc.map((p) => p.email);
+    const bcc = test ? [] : email.bcc.map((p) => p.email);
+    const body =
+      (test ? `TEST MODE: this message goes only to you. The live email would go To ${email.to.length}, Cc ${email.cc.length}, Bcc ${email.bcc.length} people.\n\n` : '') +
+      rendered.text;
+    const link = buildGmailComposeUrl({
+      accountEmail: me || null,
+      to,
+      cc,
+      bcc,
+      subject: test ? `[TEST] ${email.subject}` : email.subject,
+      body,
+    });
+
+    const win = window.open(link.url, '_blank');
+    if (!win) {
+      toast.error('Your browser blocked the Gmail window. Allow pop-ups for this site, then click again.');
+      return;
+    }
+    win.opener = null;
+
+    if (!link.bccIncluded) {
+      void copyPlain(listText(email.bcc)).then((ok) =>
+        ok
+          ? toast.warning('The student list is too long for a link, so Bcc is on your clipboard. Paste it into the Bcc field of the Gmail window.', { duration: 12000 })
+          : toast.error('The student list is too long for a link and copying failed. Use "Copy Bcc" and paste it into Gmail.'),
+      );
+    } else {
+      void copyRich(rendered.html, rendered.text).then((ok) =>
+        toast.success(
+          ok
+            ? 'Gmail is opening. The formatted table is on your clipboard: select the message text in Gmail and paste to use it instead of the plain list.'
+            : 'Gmail is opening.',
+          { duration: 9000 },
+        ),
+      );
+    }
+    if (!test && !drafted) mark.mutate('DRAFT_CREATED');
+  };
+
   const sent = !!email.status.sentMarkedAt;
-  const drafted = !!email.status.draftCreatedAt;
   const questionTitles = email.questions.map((q) => q.title).join(' \u00B7 ');
 
   return (
@@ -265,6 +327,9 @@ function EmailRow({ email, dayKey, sender }: { email: QuestionEmailItem; dayKey:
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Button variant="primary" onClick={openInGmail} disabled={email.blocked}>
+          <ExternalLink className="size-3.5" aria-hidden /> {testMode ? 'Open in Gmail (test: to me only)' : 'Open in Gmail'}
+        </Button>
         <Button onClick={async () => done(await copyRich(rendered.html, rendered.text), 'Email')} disabled={email.blocked}>
           <Copy className="size-3.5" aria-hidden /> Copy email
         </Button>
@@ -279,7 +344,7 @@ function EmailRow({ email, dayKey, sender }: { email: QuestionEmailItem; dayKey:
           <Button variant="ghost" onClick={() => mark.mutate('CLEAR_DRAFT')} disabled={mark.isPending}>Clear draft mark</Button>
         )}
         {!sent ? (
-          <Button variant="primary" onClick={() => mark.mutate('SENT')} disabled={email.blocked || mark.isPending}>
+          <Button onClick={() => mark.mutate('SENT')} disabled={email.blocked || mark.isPending}>
             <Send className="size-3.5" aria-hidden /> Mark as sent
           </Button>
         ) : (
@@ -380,8 +445,9 @@ function SettingsForm({ config, onSaved }: { config: QuestionEmailConfig; onSave
   const [cc, setCc] = useState(toLines(config.cc));
   const [subject, setSubject] = useState(config.subjectTemplate);
   const [title, setTitle] = useState(config.defaultSignOffTitle);
+  const [testMode, setTestMode] = useState(config.testMode);
   const save = useMutation({
-    mutationFn: () => api.saveQuestionEmailSettings({ toAlways: fromLines(toAlways), cc: fromLines(cc), subjectTemplate: subject, defaultSignOffTitle: title }),
+    mutationFn: () => api.saveQuestionEmailSettings({ toAlways: fromLines(toAlways), cc: fromLines(cc), subjectTemplate: subject, defaultSignOffTitle: title, testMode }),
     onSuccess: () => { toast.success('Settings saved'); void qc.invalidateQueries({ queryKey: ['question-email-settings'] }); onSaved(); },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Could not save'),
   });
@@ -401,6 +467,10 @@ function SettingsForm({ config, onSaved }: { config: QuestionEmailConfig; onSave
       </label>
       <label className="block text-xs text-[var(--color-fg-muted)]">Default sign-off line (used when someone has not set their own)
         <input className={field} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className={`flex items-start gap-2 rounded-md border px-3 py-2 text-xs ${testMode ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[var(--color-border)] text-[var(--color-fg-muted)]'}`}>
+        <input type="checkbox" className="mt-0.5" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />
+        <span><b>Test mode.</b> While on, <b>Open in Gmail</b> addresses the message to the person clicking only (no campus staff, no students) and marks it [TEST]. Turn it off to go live: the real To, Cc and Bcc will then be filled in.</span>
       </label>
       <p className="text-xs text-[var(--color-fg-muted)]">The To line also always includes the mentors (campus manager and coding-hours reps) of the campuses that have students in that batch, taken from Admin.</p>
       <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending}>Save settings</Button>
