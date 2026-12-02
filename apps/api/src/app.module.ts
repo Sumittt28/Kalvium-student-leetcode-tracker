@@ -29,6 +29,7 @@ import { BaselineTestsModule } from './modules/baseline-tests/baseline-tests.mod
 import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { QuestionBankModule } from './modules/question-bank/question-bank.module';
 import { CohortRecordingsModule } from './modules/cohort-recordings/cohort-recordings.module';
+import { QuestionEmailsModule } from './modules/question-emails/question-emails.module';
 import { ScoringModule } from './modules/scoring/scoring.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -89,6 +90,7 @@ class CoreModule {}
     AssignmentsModule,
     QuestionBankModule,
     CohortRecordingsModule,
+    QuestionEmailsModule,
     BaselineTestsModule,
     ScoringModule,
     SyncModule,

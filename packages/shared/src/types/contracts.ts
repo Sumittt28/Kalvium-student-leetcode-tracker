@@ -54,6 +54,10 @@ export interface AuthUser {
   studentId: string | null;
   /** True when this account has never had its provisioned password changed. */
   mustChangePassword: boolean;
+  /** May open the Question Emails page (an admin grants it per person). Absent = no. */
+  canSendEmails?: boolean;
+  /** The line under this person's name in the question-email sign-off; null = programme default. */
+  emailSignOffTitle?: string | null;
   /**
    * The campuses this account may read, or `null` for "every campus".
    *

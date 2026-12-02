@@ -55,6 +55,37 @@ interface CodingHoursDailyRow {
   totalSolved: number;
   solveRate: number | null;
 }
+export interface QuestionEmailStatus {
+  draftCreatedAt: string | null;
+  draftCreatedBy: string | null;
+  sentMarkedAt: string | null;
+  sentMarkedBy: string | null;
+}
+export interface QuestionEmailItem extends QuestionEmailDraft {
+  status: QuestionEmailStatus;
+}
+export interface QuestionEmailGroup {
+  groupKey: string;
+  label: string;
+  campuses: { code: string; name: string }[];
+  emails: QuestionEmailItem[];
+  note: string | null;
+}
+export interface QuestionEmailDay {
+  dayKey: string;
+  isSunday: boolean;
+  sender: { name: string; title: string; customTitle: string | null };
+  groups: QuestionEmailGroup[];
+}
+export interface QuestionEmailSender {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  canSendEmails: boolean;
+  emailSignOffTitle: string | null;
+}
+
 export interface CodingHoursOverview {
   range: { from: string; to: string; label: string };
   campus: { id: string; code: string; name: string };
@@ -75,6 +106,8 @@ export interface CodingHoursOverview {
 }
 
 import type {
+  QuestionEmailConfig,
+  QuestionEmailDraft,
   AnalyticsOverview,
   QuestionBankFiltersResponse,
   QuestionBankGroup,
@@ -621,6 +654,20 @@ export const api = {
 
   questionBankAddEntry: (setKey: string, data: { leetcodeUrl: string; position: number; topic?: string; pattern?: string; role?: string }) =>
     apiFetch<QuestionBankSetDto>(`/question-bank/sets/${encodeURIComponent(setKey)}/entries`, { method: 'POST', body: data }),
+
+  // Question Emails: the day's questions as ready-to-send emails
+  questionEmailsDay: (dayKey: string) =>
+    apiFetch<QuestionEmailDay>(`/question-emails/day${qs({ dayKey })}`),
+  markQuestionEmail: (data: { dayKey: string; groupKey: string; batchKey: string; action: 'DRAFT_CREATED' | 'SENT' | 'CLEAR_DRAFT' | 'CLEAR_SENT' }) =>
+    apiFetch<QuestionEmailStatus>('/question-emails/mark', { method: 'POST', body: data }),
+  setMyEmailTitle: (emailSignOffTitle: string) =>
+    apiFetch<{ emailSignOffTitle: string | null }>('/question-emails/me', { method: 'PATCH', body: { emailSignOffTitle } }),
+  questionEmailSettings: () => apiFetch<QuestionEmailConfig>('/question-emails/settings'),
+  saveQuestionEmailSettings: (data: Partial<QuestionEmailConfig>) =>
+    apiFetch<QuestionEmailConfig>('/question-emails/settings', { method: 'PUT', body: data }),
+  questionEmailSenders: () => apiFetch<QuestionEmailSender[]>('/question-emails/senders'),
+  updateQuestionEmailSender: (userId: string, data: { canSendEmails?: boolean; emailSignOffTitle?: string | null }) =>
+    apiFetch<QuestionEmailSender>(`/question-emails/senders/${userId}`, { method: 'PATCH', body: data }),
 
   // Session Recordings (global, per cohort - not per campus)
   sessionRecordings: (cohort?: number) =>

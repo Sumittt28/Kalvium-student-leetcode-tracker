@@ -237,6 +237,14 @@ model User {
   /// login, without needing a separate boolean that could drift out of sync.
   passwordChangedAt DateTime?
 
+  /// May open the Question Emails page and prepare the day's emails to campuses and students.
+  /// A per-person switch, not a role: the senders are a handful of named people and anyone can
+  /// be given it on a day someone is away. Admins grant it; it never implies edit rights.
+  canSendEmails     Boolean @default(false)
+  /// The line under the sender's name in the email sign-off (e.g. "Program & Placement
+  /// Operations"). It differs from person to person; null falls back to the programme default.
+  emailSignOffTitle String?
+
   /// Set only for `role = STUDENT`: which `Student` row this login belongs to. Nullable
   /// and unique — nullable because every non-student `User` has no student to point at;
   /// unique because a student has at most one login, never two accounts sharing history.
@@ -345,22 +353,22 @@ model ApiKey {
 /// `code` is the short stable key used in URLs and filter chips (`VELS`, `SRM`), stored
 /// uppercase and compared case-insensitively at the edges.
 model Campus {
-  id          String       @id @default(uuid()) @db.Uuid
+  id                 String       @id @default(uuid()) @db.Uuid
   /// Full institutional name, e.g. "Vels Institute of Science, Technology & Advanced Studies".
-  name        String       @unique
+  name               String       @unique
   /// Short stable key used in URLs, filters and imports, e.g. "VELS".
-  code        String       @unique
-  description String?
-  status      CampusStatus @default(ACTIVE)
+  code               String       @unique
+  description        String?
+  status             CampusStatus @default(ACTIVE)
   /// Display order for pickers and reports, so the founding campus leads regardless of
   /// name or insertion order.
-  sortOrder   Int          @default(0)
+  sortOrder          Int          @default(0)
   /// Whether Coding Hours 2.0 is enabled for this campus. Only enabled campuses appear
   /// in assignment creation and filters.
-  codingHoursEnabled Boolean @default(false)
+  codingHoursEnabled Boolean      @default(false)
   /// Campuses that started together and share a schedule. Assignments are triggered per
   /// cluster (never "all campuses"), so a campus a week behind never gets the wrong day.
-  cluster Int?
+  cluster            Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -490,15 +498,15 @@ model Batch {
 /// Sessions are based on belt level, so all students in a cohort watch the same recordings
 /// regardless of their campus.
 model SessionRecording {
-  id        String  @id @default(uuid()) @db.Uuid
+  id           String  @id @default(uuid()) @db.Uuid
   /// The cohort number (1, 2, or 3) — maps to belt level
-  cohort    Int
+  cohort       Int
   /// The date of the session (e.g., 2026-10-12)
-  sessionDate String
+  sessionDate  String
   /// The URL to the session recording (Google Drive, YouTube, etc.)
   recordingUrl String
   /// Topic covered in the session (e.g., "Arrays & Hashing")
-  topic     String?
+  topic        String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1533,6 +1541,32 @@ model NotificationLog {
   @@index([channel, status])
   @@index([createdAt])
   @@map("notification_logs")
+}
+
+/// Which of a day's question emails has been prepared and sent, and by whom.
+///
+/// The emails themselves are never stored: they are rebuilt from that day's assignments every
+/// time, so they can never drift from what the tool tracks. This row only records the two facts
+/// that cannot be rebuilt: that someone created the Gmail draft, and that someone marked it sent.
+/// The tool cannot see inside Gmail, so "sent" is a person's tick, not a delivery receipt.
+/// One row per (day, group, batch). `groupKey` is "cluster-3" or "campus-SRM".
+model QuestionEmailLog {
+  id                 String    @id @default(uuid()) @db.Uuid
+  dayKey             String
+  groupKey           String
+  batchKey           String
+  draftCreatedAt     DateTime?
+  draftCreatedById   String?   @db.Uuid
+  draftCreatedByName String?
+  sentMarkedAt       DateTime?
+  sentMarkedById     String?   @db.Uuid
+  sentMarkedByName   String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([dayKey, groupKey, batchKey])
+  @@index([dayKey])
+  @@map("question_email_log")
 }
 
 /// Free-form application settings (program timezone, sync schedule, feature flags).

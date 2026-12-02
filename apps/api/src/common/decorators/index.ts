@@ -68,6 +68,9 @@ export interface RequestUser {
    * effect immediately instead of whenever the access token happens to expire.
    */
   mustChangePassword: boolean;
+  /** May open the Question Emails page. A per-person switch an admin grants; read from the
+   *  database on every request, so turning it off takes effect immediately. */
+  canSendEmails?: boolean;
 }
 
 /** Injects the authenticated user, or a single property of it. */

@@ -328,6 +328,8 @@ export class AuthService {
       avatarUrl: string | null;
       studentId?: string | null;
       passwordChangedAt?: Date | null;
+      canSendEmails?: boolean;
+      emailSignOffTitle?: string | null;
     },
     campuses: AuthUser['campuses'] = null,
   ): AuthUser {
@@ -340,6 +342,8 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       studentId: user.studentId ?? null,
       mustChangePassword: !user.passwordChangedAt,
+      canSendEmails: user.canSendEmails ?? false,
+      emailSignOffTitle: user.emailSignOffTitle ?? null,
       campuses,
     };
   }
