@@ -38,6 +38,8 @@ import {
 import { api, tokenStore } from '@/lib/api';
 import { cn, initials, timeAgo } from '@/lib/utils';
 import { useCanEdit } from '@/lib/use-can-edit';
+import { canPrepareQuestionEmails } from '@dsa/shared';
+
 import { useCanSendEmails } from '@/lib/use-can-send-emails';
 import { ForcePasswordChange } from './force-password-change';
 import { Badge, Button } from './ui';
@@ -60,8 +62,8 @@ const NAV = [
   // Hidden for now - not needed
   // { href: '/baseline-tests', label: 'Baseline Tests', icon: ClipboardCheck },
   { href: '/email-reports', label: 'Email Reports', icon: Mail },
-  // The day's questions as ready-to-send emails (one per batch per cluster). Shown only to the
-  // people an admin has switched "can send emails" on for.
+  // The day's questions as ready-to-send emails (one per batch per cluster). Shown to every admin
+  // and to anyone an admin has switched "can send emails" on for.
   { href: '/question-emails', label: 'Question Emails', icon: Send },
   // Hidden - not needed for Coding Hours
   // { href: '/analytics', label: 'Analytics', icon: BarChart3 },
@@ -178,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 space-y-0.5 px-3 py-2">
-          {navFor(user?.role === 'ADMIN', user?.canSendEmails === true).map((item) => {
+          {navFor(user?.role === 'ADMIN', canPrepareQuestionEmails(user)).map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             return (

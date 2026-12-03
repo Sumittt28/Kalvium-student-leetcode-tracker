@@ -15,13 +15,21 @@ describe('EmailSenderGuard', () => {
     expect(guard.canActivate(ctx({ role: 'ADMIN', canSendEmails: true }))).toBe(true);
   });
 
-  it('refuses everyone else, admins included, unless they have it on', () => {
-    expect(() => guard.canActivate(ctx({ role: 'ADMIN', canSendEmails: false }))).toThrow(ForbiddenException);
+  it('lets every admin through automatically, even with the switch off or never set', () => {
+    expect(guard.canActivate(ctx({ role: 'ADMIN', canSendEmails: false }))).toBe(true);
+    expect(guard.canActivate(ctx({ role: 'ADMIN' }))).toBe(true);
+    expect(guard.canActivate(ctx({ role: 'ADMIN', canSendEmails: undefined }))).toBe(true);
+  });
+
+  it('still refuses non-admins unless an admin switched it on for them', () => {
+    expect(() => guard.canActivate(ctx({ role: 'MENTOR', canSendEmails: false }))).toThrow(ForbiddenException);
     expect(() => guard.canActivate(ctx({ role: 'MENTOR' }))).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(ctx({ role: 'VIEWER' }))).toThrow(ForbiddenException);
     expect(() => guard.canActivate(ctx(undefined))).toThrow(ForbiddenException);
   });
 
   it('never lets a student through, even if the flag were somehow set', () => {
     expect(() => guard.canActivate(ctx({ role: 'STUDENT', canSendEmails: true }))).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(ctx({ role: 'STUDENT' }))).toThrow(ForbiddenException);
   });
 });

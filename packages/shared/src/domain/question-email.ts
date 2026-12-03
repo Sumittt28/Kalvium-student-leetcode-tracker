@@ -443,3 +443,20 @@ export function buildGmailComposeUrl(input: {
   const withoutBcc = make(false);
   return { url: withoutBcc, length: withoutBcc.length, bccIncluded: false };
 }
+
+/**
+ * Who may prepare and record question emails: every ADMIN automatically, plus anyone an admin has
+ * switched "can send emails" on for (typically a view-only mentor). Students never.
+ *
+ * ONE rule, used by the API guard and by every place the web app decides what to show, so what a
+ * person sees and what the server allows can never drift apart. Strict on purpose: for a non-admin
+ * only a literal `true` counts, and a missing user (profile still loading) is refused.
+ */
+export function canPrepareQuestionEmails(
+  user: { role?: string | null; canSendEmails?: boolean | null } | null | undefined,
+): boolean {
+  if (!user) return false;
+  if (user.role === 'STUDENT') return false;
+  if (user.role === 'ADMIN') return true;
+  return user.canSendEmails === true;
+}

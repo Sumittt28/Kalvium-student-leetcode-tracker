@@ -8,14 +8,14 @@
  * from here: a person reviews the email, then copies it (or, once the Gmail step is connected,
  * opens it as a draft in their own mailbox) and presses Send themselves.
  *
- * Access is a per-person switch an admin turns on, not a role.
+ * Access: every admin, plus anyone an admin has switched "can send emails" on for.
  */
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Mail, Send } from 'lucide-react';
-import { buildGmailComposeUrl, renderQuestionEmailBody, type EmailPerson, type QuestionEmailConfig } from '@dsa/shared';
+import { buildGmailComposeUrl, canPrepareQuestionEmails, renderQuestionEmailBody, type EmailPerson, type QuestionEmailConfig } from '@dsa/shared';
 
 import { api, type QuestionEmailGroup, type QuestionEmailItem } from '@/lib/api';
 import { todayKey } from '@/lib/utils';
@@ -68,7 +68,7 @@ async function copyPlain(text: string): Promise<boolean> {
 export default function QuestionEmailsPage() {
   const [dayKey, setDayKey] = useState(todayKey());
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
-  const allowed = me.data?.canSendEmails === true;
+  const allowed = canPrepareQuestionEmails(me.data);
   const isAdmin = me.data?.role === 'ADMIN';
 
   const day = useQuery({
@@ -85,7 +85,7 @@ export default function QuestionEmailsPage() {
         <EmptyState
           icon={<Mail className="size-8" aria-hidden />}
           title="You don't have access to Question Emails"
-          description="Ask an admin to turn on \u201Ccan send emails\u201D for your account."
+          description="Admins always have access. Everyone else needs an admin to turn on “can send emails” for their account (Question Emails › Settings & who can send)."
         />
         {isAdmin && <div className="border-t border-[var(--color-border)] p-5"><AdminPanel /></div>}
       </Card>
@@ -497,7 +497,16 @@ function SendersTable({ senders, onChanged }: { senders: { id: string; name: str
               <tr key={s.id} className="border-t border-[var(--color-border)]">
                 <td className="px-3 py-2"><div className="font-medium">{s.name}</div><div className="text-[var(--color-fg-muted)]">{s.email}</div></td>
                 <td className="px-3 py-2">{s.role}</td>
-                <td className="px-3 py-2"><input type="checkbox" checked={s.canSendEmails} disabled={update.isPending} onChange={(e) => update.mutate({ id: s.id, canSendEmails: e.target.checked })} aria-label={`Can send emails: ${s.name}`} /></td>
+                <td className="px-3 py-2">
+                  {s.role === 'ADMIN' ? (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--color-fg-muted)]" title="Admins can always send question emails">
+                      <input type="checkbox" checked disabled aria-label={`Can send emails: ${s.name} (always, admin)`} />
+                      Always (admin)
+                    </span>
+                  ) : (
+                    <input type="checkbox" checked={s.canSendEmails} disabled={update.isPending} onChange={(e) => update.mutate({ id: s.id, canSendEmails: e.target.checked })} aria-label={`Can send emails: ${s.name}`} />
+                  )}
+                </td>
                 <td className="px-3 py-2">
                   <input
                     defaultValue={s.emailSignOffTitle ?? ''}

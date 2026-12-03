@@ -5,6 +5,7 @@ import {
   batchLabelFromCode,
   buildGmailComposeUrl,
   buildQuestionEmails,
+  canPrepareQuestionEmails,
   cleanPeople,
   escapeHtml,
   formatEmailDate,
@@ -309,5 +310,38 @@ describe('buildGmailComposeUrl', () => {
 
   it('defaults to test mode on', () => {
     expect(DEFAULT_QUESTION_EMAIL_CONFIG.testMode).toBe(true);
+  });
+});
+
+describe('canPrepareQuestionEmails', () => {
+  it('lets every admin in automatically, with or without the per-person switch', () => {
+    expect(canPrepareQuestionEmails({ role: 'ADMIN', canSendEmails: false })).toBe(true);
+    expect(canPrepareQuestionEmails({ role: 'ADMIN' })).toBe(true);
+    expect(canPrepareQuestionEmails({ role: 'ADMIN', canSendEmails: null })).toBe(true);
+    expect(canPrepareQuestionEmails({ role: 'ADMIN', canSendEmails: true })).toBe(true);
+  });
+
+  it('lets a non-admin in only when an admin switched it on for them', () => {
+    expect(canPrepareQuestionEmails({ role: 'MENTOR', canSendEmails: true })).toBe(true);
+    expect(canPrepareQuestionEmails({ role: 'VIEWER', canSendEmails: true })).toBe(true);
+    expect(canPrepareQuestionEmails({ role: 'MENTOR', canSendEmails: false })).toBe(false);
+    expect(canPrepareQuestionEmails({ role: 'MENTOR' })).toBe(false);
+    expect(canPrepareQuestionEmails({ role: 'VIEWER', canSendEmails: null })).toBe(false);
+  });
+
+  it('never lets a student in, whatever flags they carry', () => {
+    expect(canPrepareQuestionEmails({ role: 'STUDENT', canSendEmails: true })).toBe(false);
+    expect(canPrepareQuestionEmails({ role: 'STUDENT' })).toBe(false);
+  });
+
+  it('refuses a missing user (profile still loading / not signed in)', () => {
+    expect(canPrepareQuestionEmails(undefined)).toBe(false);
+    expect(canPrepareQuestionEmails(null)).toBe(false);
+    expect(canPrepareQuestionEmails({})).toBe(false);
+  });
+
+  it('is strict about the switch: only literal true counts for non-admins', () => {
+    expect(canPrepareQuestionEmails({ role: 'MENTOR', canSendEmails: 'true' as unknown as boolean })).toBe(false);
+    expect(canPrepareQuestionEmails({ role: 'MENTOR', canSendEmails: 1 as unknown as boolean })).toBe(false);
   });
 });
