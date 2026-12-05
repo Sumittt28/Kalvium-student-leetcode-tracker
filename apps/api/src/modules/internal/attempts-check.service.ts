@@ -12,7 +12,7 @@
  */
 
 import { Injectable } from '@nestjs/common';
-import { SUBMISSION_WINDOW_EFFECTIVE_DAY, type AttemptRow } from '@dsa/shared';
+import { SUBMISSION_WINDOW_EFFECTIVE_DAY, SUBMISSION_WINDOW_OPEN_MINUTE, type AttemptRow } from '@dsa/shared';
 
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import type { RequestUser } from '../../common/decorators';
@@ -70,11 +70,14 @@ export class AttemptsCheckService {
         JOIN "submissions" s
           ON s."studentId" = w."studentId" AND lower(s."titleSlug") = w.slug
          AND CASE
-               -- From the submission-window cut-over: exactly 16:00 IST on the assignment
-               -- day to 15:59:59.999 IST the next day. submittedAt is a UTC timestamp.
+               -- From the submission-window cut-over: the assignment day itself, from the minute the
+               -- window opens (SUBMISSION_WINDOW_OPEN_MINUTE, 0 = midnight) until the same minute the
+               -- next day, exclusive, in India time. submittedAt is a UTC timestamp.
+               -- The open minute is the shared constant, so this independent check cannot drift from
+               -- the rule again (it was left on the old 16:00 start when the window became the full day).
                WHEN w.d >= ${SUBMISSION_WINDOW_EFFECTIVE_DAY} THEN
-                 s."submittedAt" >= (((w.d::date + time '16:00') AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'UTC')
-                 AND s."submittedAt" <  (((w.d::date + 1 + time '16:00') AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'UTC')
+                 s."submittedAt" >= ((((w.d::date + make_interval(mins => ${SUBMISSION_WINDOW_OPEN_MINUTE}::int)) AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'UTC'))
+                 AND s."submittedAt" <  ((((w.d::date + 1 + make_interval(mins => ${SUBMISSION_WINDOW_OPEN_MINUTE}::int)) AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'UTC'))
                -- Earlier days: from the assignment day until the same problem is next assigned.
                ELSE s."dayKey" >= w.d AND (w.next_d IS NULL OR s."dayKey" < w.next_d)
              END

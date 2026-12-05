@@ -120,7 +120,7 @@ async function score(
 }
 
 beforeAll(async () => {
-  campusId = (await prisma.campus.create({ data: { code: `CQ${STAMP}`.slice(0, 10), name: `${RUN} Campus` } })).id;
+  campusId = (await prisma.campus.create({ data: { code: `CQ${STAMP}`.slice(0, 10), name: `${RUN} Campus`, codingHoursEnabled: true } })).id;
   batchId = (await prisma.batch.create({ data: { name: `${RUN} A`, code: 'A', campusId } })).id;
 
   for (const slug of SLUGS) {

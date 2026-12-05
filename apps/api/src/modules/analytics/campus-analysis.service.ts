@@ -1212,7 +1212,7 @@ export class CampusAnalysisService {
     try {
       const window = practiceWindow(asOf);
 
-      const [submissions, assigned, lastSync] = await Promise.all([
+      const [submissions, assigned, credited, lastSync] = await Promise.all([
         this.prisma.$queryRaw<{ studentId: string; titleSlug: string; dayKey: string }[]>`
           SELECT DISTINCT x."studentId", x."titleSlug", x."dayKey"
           FROM "submissions" x
@@ -1230,6 +1230,19 @@ export class CampusAnalysisService {
             AND ds."dayKey" >= ${window.weekStart}
             AND ds."dayKey" <= ${window.weekEnd}
         `,
+        // Assigned problems the scoring rule credited as solved ON their own assignment day: the
+        // stored per-day statuses, i.e. exactly what the "Solved" column adds up. Passed to the pure
+        // function so the page can show Total = Solved + Other day + Others for every row.
+        this.prisma.$queryRaw<{ studentId: string; titleSlug: string }[]>`
+          SELECT DISTINCT ds."studentId", p."titleSlug"
+          FROM "daily_statuses" ds
+          JOIN "daily_problem_statuses" dps ON dps."dailyStatusId" = ds.id
+          JOIN "problems" p ON p.id = dps."problemId"
+          WHERE ds."studentId" = ANY(${studentIds}::uuid[])
+            AND ds."dayKey" >= ${window.weekStart}
+            AND ds."dayKey" <= ${window.to}
+            AND dps."status"::text = 'ACCEPTED'
+        `,
         this.prisma.syncJob.findFirst({
           where: { status: { in: ['COMPLETED', 'COMPLETED_WITH_ERRORS'] }, finishedAt: { not: null } },
           orderBy: { finishedAt: 'desc' },
@@ -1242,6 +1255,7 @@ export class CampusAnalysisService {
         window,
         submissions: submissions.map((r) => ({ ...r, status: 'ACCEPTED' })),
         assigned,
+        credited,
       });
       return {
         byStudent,

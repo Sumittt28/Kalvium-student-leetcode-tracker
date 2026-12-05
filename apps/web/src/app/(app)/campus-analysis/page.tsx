@@ -62,6 +62,20 @@ const BAND_STYLES: Record<string, { bg: string; text: string }> = {
 // Page
 // ---------------------------------------------------------------------------
 
+/** Tooltip text for a practice column, from the one shared definition (so it cannot drift from the legend). */
+function practiceDefinition(term: string): string {
+  const d = PRACTICE_COLUMN_DEFINITIONS.find((x) => x.term === term);
+  return d ? `${d.rule}. ${d.description}` : term;
+}
+
+/** "Total 23 = 8 solved on the day + 4 other day + 11 others." — the identity, spelled out per student. */
+function practiceBreakdown(p: { solvedAll: number; solvedAssigned: number; ownPractice: number; solvedOnDay?: number; solvedOtherDay?: number }): string {
+  if (typeof p.solvedOnDay !== 'number' || typeof p.solvedOtherDay !== 'number') {
+    return `Total ${p.solvedAll}: ${p.solvedAssigned} assigned, ${p.ownPractice} others.`;
+  }
+  return `Total ${p.solvedAll} = ${p.solvedOnDay} assigned solved on the day + ${p.solvedOtherDay} assigned solved on another day + ${p.ownPractice} others. Total \u2212 Others = ${p.solvedAssigned} assigned problems solved.`;
+}
+
 export default function CampusAnalysisPage() {
   const [campusId, setCampusId] = useState('');
   const [startDate, setStartDate] = useState('2026-10-13');
@@ -493,9 +507,9 @@ export default function CampusAnalysisPage() {
                           </th>
                           {data.practice && (
                             <th
-                              colSpan={2}
+                              colSpan={3}
                               className="whitespace-nowrap border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
-                              title={`Solved this week: ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Others = solved problems that were not assigned.`}
+                              title={`Solved this week: ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Total = Solved (on the day) + Other day + Others. Total \u2212 Others = assigned problems solved on any day.`}
                             >
                               Solved this week
                             </th>
@@ -538,13 +552,19 @@ export default function CampusAnalysisPage() {
                             <>
                               <th
                                 className="border-b border-l border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
-                                title={PRACTICE_COLUMN_DEFINITIONS[0]!.rule}
+                                title={practiceDefinition('Total')}
                               >
                                 Total
                               </th>
                               <th
+                                className="whitespace-nowrap border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
+                                title={practiceDefinition('Other day')}
+                              >
+                                Other day
+                              </th>
+                              <th
                                 className="border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-1.5 py-1 text-center text-[10px] font-medium text-[var(--color-fg-muted)]"
-                                title={PRACTICE_COLUMN_DEFINITIONS[1]!.rule}
+                                title={practiceDefinition('Others')}
                               >
                                 Others
                               </th>
@@ -603,9 +623,15 @@ export default function CampusAnalysisPage() {
                                 <>
                                   <td
                                     className="border-l border-[var(--color-border)] px-1.5 py-2 text-center tabular-nums text-xs font-medium"
-                                    title={s.practice ? `Total ${s.practice.solvedAll}: ${s.practice.solvedAssigned} assigned, ${s.practice.ownPractice} others.` : 'LeetCode data could not be read, so this is unknown (not zero).'}
+                                    title={s.practice ? practiceBreakdown(s.practice) : 'LeetCode data could not be read, so this is unknown (not zero).'}
                                   >
                                     {s.practice ? s.practice.solvedAll : <span className="text-[var(--color-fg-muted)]">—</span>}
+                                  </td>
+                                  <td
+                                    className={`px-1.5 py-2 text-center tabular-nums text-xs ${typeof s.practice?.solvedOtherDay === 'number' && s.practice.solvedOtherDay > 0 ? 'font-semibold text-amber-600' : 'font-medium'}`}
+                                    title={s.practice ? practiceBreakdown(s.practice) : 'LeetCode data could not be read, so this is unknown (not zero).'}
+                                  >
+                                    {s.practice && typeof s.practice.solvedOtherDay === 'number' ? s.practice.solvedOtherDay : <span className="text-[var(--color-fg-muted)]">—</span>}
                                   </td>
                                   <td className={`px-1.5 py-2 text-center tabular-nums text-xs ${s.practice && s.practice.ownPractice > 0 ? 'font-semibold text-blue-600' : 'font-medium'}`}>
                                     {s.practice ? s.practice.ownPractice : <span className="text-[var(--color-fg-muted)]">—</span>}

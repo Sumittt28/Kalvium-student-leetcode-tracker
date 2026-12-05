@@ -26,6 +26,13 @@ export interface CodingHoursPractice {
   solvedAll: number;
   solvedAssigned: number;
   ownPractice: number;
+  /**
+   * Of `solvedAssigned`: credited on their own assignment day (what "Solved" counts) / solved on a
+   * different day (catch-up or early). Total = solvedOnDay + solvedOtherDay + ownPractice. Absent
+   * from an API that predates them: the page then shows a dash rather than guessing.
+   */
+  solvedOnDay?: number;
+  solvedOtherDay?: number;
 }
 interface CodingHoursStudent {
   studentId: string;

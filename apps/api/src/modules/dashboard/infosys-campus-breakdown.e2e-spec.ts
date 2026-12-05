@@ -46,7 +46,7 @@ let batchId: string;
 
 beforeAll(async () => {
   const [ch, io] = await Promise.all([
-    prisma.campus.create({ data: { name: `${RUN} Coding Hours`, code: `${CODE}CH` } }),
+    prisma.campus.create({ data: { name: `${RUN} Coding Hours`, code: `${CODE}CH`, codingHoursEnabled: true } }),
     prisma.campus.create({ data: { name: `${RUN} Infosys Only`, code: `${CODE}IO` } }),
   ]);
   codingHoursCampusId = ch.id;

@@ -1,8 +1,11 @@
 /**
- * The 16:00 -> 15:59 submission window, end to end against a real database.
+ * The submission window, end to end against a real database.
  *
  * An assignment dated D (on or after `SUBMISSION_WINDOW_EFFECTIVE_DAY`) counts only
- * submissions made from 16:00 IST on D up to 15:59:59 IST on D+1. These tests drive the
+ * submissions made on D itself, India time: from 00:00:00 up to and including 23:59:59.999.
+ * (It was 16:00 on D to 15:59:59 on D+1 until commit 9d608d5 made it the whole day, because
+ * students are given problems in the morning and solve them that afternoon; this suite and the
+ * independent SQL were still on the old rule, so they disagreed with the code.) These tests drive the
  * real `RollupService.recomputeDay` and read what it *stores* — the daily score, the
  * per-problem outcomes, the completion time — and then check Attempts Analysis against the
  * independent SQL the production smoke test uses, so the two cannot drift apart.
@@ -97,7 +100,9 @@ const result = (who: string) =>
   });
 
 beforeAll(async () => {
-  campusId = (await prisma.campus.create({ data: { name: `${RUN} Campus`, code: CODE } })).id;
+  // Coding-Hours-enabled, so the service-vs-SQL cross-check below really covers THIS fixture; with the campus
+  // disabled both sides saw zero rows and "agreed" without proving anything.
+  campusId = (await prisma.campus.create({ data: { name: `${RUN} Campus`, code: CODE, codingHoursEnabled: true } })).id;
   batchId = (await prisma.batch.create({ data: { name: `${RUN} G1`, code: 'A', campusId } })).id;
   for (const slug of slugs) {
     problemIds.push(
@@ -116,27 +121,28 @@ beforeAll(async () => {
     })
   ).id;
 
-  for (const k of ['inside', 'before', 'after', 'edge', 'failedThenOld', 'fast']) await student(k);
+  for (const k of ['inside', 'before', 'after', 'edgeStart', 'edgeEnd', 'failedThenOld', 'fast']) await student(k);
 
-  // inside: both solved in the window, the second one next morning.
-  await sub('inside', 0, D, '17:00');
-  await sub('inside', 1, D1, '09:00');
-  // before: solved the day before AND on the morning of D — all before 16:00 on D. Nothing counts.
+  // inside: both solved on the day, one in the morning and one in the evening.
+  await sub('inside', 0, D, '10:00');
+  await sub('inside', 1, D, '18:00');
+  // before: solved the day before, including its very last second. Nothing counts for D.
   await sub('before', 0, PREV, '12:00');
-  await sub('before', 1, D, '09:00');
-  await sub('before', 1, D, '15:59', 'ACCEPTED', '59');
-  // after: one inside, one only after the window has closed.
+  await sub('before', 1, PREV, '23:59', 'ACCEPTED', '59');
+  // after: one inside, one only after the day has ended (the very first second of D+1).
   await sub('after', 0, D, '18:00');
-  await sub('after', 1, D1, '16:00', 'ACCEPTED', '00');
-  // edge: the very last second counts; the very first second before opening does not.
-  await sub('edge', 0, D1, '15:59', 'ACCEPTED', '59');
-  await sub('edge', 1, D, '15:59', 'ACCEPTED', '59');
-  // failedThenOld: a wrong answer inside, the accepted one before the window opened.
+  await sub('after', 1, D1, '00:00', 'ACCEPTED', '00');
+  // edgeStart / edgeEnd: the first second of D counts, the last second of D counts; one second either side does not.
+  await sub('edgeStart', 0, D, '00:00', 'ACCEPTED', '00');
+  await sub('edgeStart', 1, PREV, '23:59', 'ACCEPTED', '59');
+  await sub('edgeEnd', 0, D, '23:59', 'ACCEPTED', '59');
+  await sub('edgeEnd', 1, D1, '00:00', 'ACCEPTED', '00');
+  // failedThenOld: a wrong answer on the day, the accepted one the day before. Nothing is solved.
   await sub('failedThenOld', 0, D, '19:00', 'ATTEMPTED_NOT_ACCEPTED');
-  await sub('failedThenOld', 0, D, '10:00', 'ACCEPTED');
-  // fast: finishes both within minutes of the window opening — must outrank 'inside'.
-  await sub('fast', 0, D, '16:05');
-  await sub('fast', 1, D, '16:20');
+  await sub('failedThenOld', 0, PREV, '10:00', 'ACCEPTED');
+  // fast: finishes both early in the morning: must outrank 'inside', who finishes in the evening.
+  await sub('fast', 0, D, '09:05');
+  await sub('fast', 1, D, '09:20');
 
   await rollup.recomputeDay(D);
 });
@@ -157,28 +163,33 @@ afterAll(async () => {
 });
 
 describe('what the rollup stores for a windowed day', () => {
-  it('counts both solves made inside the window, one of them the next morning', async () => {
+  it('counts both solves made on the assignment day, morning and evening', async () => {
     const r = await result('inside');
     expect(r.solvedCount).toBe(2);
     expect(r.inWindowSolvedCount).toBe(2);
     expect(r.isPerfect).toBe(true);
   });
 
-  it('counts nothing for solves made before the window opened', async () => {
+  it('counts nothing for solves made the day before, even one second before midnight', async () => {
     const r = await result('before');
     expect(r.solvedCount).toBe(0);
     expect(r.problemStatuses.map((p) => p.status)).toEqual(['NOT_ATTEMPTED', 'NOT_ATTEMPTED']);
     expect(r.problemStatuses.map((p) => p.attempts)).toEqual([0, 0]);
   });
 
-  it('counts nothing for a solve that lands after the window has closed', async () => {
+  it('counts nothing for a solve that lands after the day has ended', async () => {
     const r = await result('after');
     expect(r.solvedCount).toBe(1);
     expect(r.problemStatuses.map((p) => p.status)).toEqual(['ACCEPTED', 'NOT_ATTEMPTED']);
   });
 
-  it('honours the exact edges: 15:59:59 the next day counts, 15:59:59 on the day does not', async () => {
-    const r = await result('edge');
+  it('honours the exact edges at the start: 00:00:00 on the day counts, 23:59:59 the day before does not', async () => {
+    const r = await result('edgeStart');
+    expect(r.problemStatuses.map((p) => p.status)).toEqual(['ACCEPTED', 'NOT_ATTEMPTED']);
+  });
+
+  it('honours the exact edges at the end: 23:59:59 on the day counts, 00:00:00 the next day does not', async () => {
+    const r = await result('edgeEnd');
     expect(r.problemStatuses.map((p) => p.status)).toEqual(['ACCEPTED', 'NOT_ATTEMPTED']);
   });
 
@@ -189,18 +200,18 @@ describe('what the rollup stores for a windowed day', () => {
   });
 });
 
-describe('completion time is measured from when the assignment opened', () => {
-  it('stores minutes since 16:00, so finishing that evening is earlier than the next morning', async () => {
+describe('completion time is measured from when the assignment day opened (midnight)', () => {
+  it('stores minutes since 00:00, so finishing earlier in the day is a smaller number', async () => {
     const fast = await result('fast');
     const inside = await result('inside');
-    expect(fast.completionMinute).toBe(20); // 16:20 is 20 minutes after the 16:00 opening
-    expect(inside.completionMinute).toBe(17 * 60); // 09:00 next day is 17h after opening
+    expect(fast.completionMinute).toBe(9 * 60 + 20); // 09:20 is 560 minutes after midnight
+    expect(inside.completionMinute).toBe(18 * 60); // 18:00 is 1080 minutes after midnight
     expect(fast.completionMinute!).toBeLessThan(inside.completionMinute!);
   });
 
   it('shows the real clock time the student finished at', async () => {
     const inside = await result('inside');
-    expect(time.localTime(inside.completedAt)).toBe('09:00');
+    expect(time.localTime(inside.completedAt)).toBe('18:00');
   });
 });
 
@@ -208,5 +219,14 @@ describe('Attempts Analysis agrees with the independent SQL on windowed days', (
   it('service and SQL give the same totals', async () => {
     const report = await attemptsCheck.report();
     expect(report.agree).toBe(true);
+  });
+
+  it('the SQL really uses the same window: a 16:00 start would disagree on a morning solve', async () => {
+    // 'inside' solved problem 1 at 10:00: under the old 16:00 start that solve was not counted, so the
+    // SQL's attempted-pair total would be lower than the service's. Agreement above is only possible
+    // because both read the whole day.
+    const report = await attemptsCheck.report();
+    expect(report.service.attemptedPairs).toBe(report.independent.attemptedPairs);
+    expect(report.service.attemptedPairs).toBeGreaterThan(0);
   });
 });

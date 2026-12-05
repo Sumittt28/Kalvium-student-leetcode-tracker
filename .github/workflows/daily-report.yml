@@ -10,8 +10,8 @@ name: Daily Report Generation
 # does nothing looks exactly like one that works.
 #
 # Scheduled to run after the daily rollup (11:50 UTC / 17:20 IST) so the day's DailyStatus
-# rows are final before the report reads them. A day's submission window closes at 15:59
-# IST the next day, so the report for D cannot be generated before then. 12:20 UTC == 17:50
+# rows are final before the report reads them. A day's submission window closes at 23:59
+# IST on the day itself, so the report for D is generated the next afternoon, after the rollup. 12:20 UTC == 17:50
 # Asia/Kolkata. Adjust alongside rollup.yml if PROGRAM_TIMEZONE or the window changes.
 on:
   schedule:

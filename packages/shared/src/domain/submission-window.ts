@@ -55,10 +55,11 @@ export function usesSubmissionWindow(dayKey: DayKey): boolean {
 /**
  * The inclusive `[start, end]` instants submissions must fall in to count for `dayKey`.
  *
- * `start` is 16:00 on `dayKey`; `end` is one millisecond before 16:00 on the next day, so a
- * submission at 15:59:59.999 counts and one at 16:00:00.000 belongs to the *next*
- * assignment's window instead. Consecutive windows therefore tile the timeline exactly —
- * no gap, no overlap — and a submission belongs to at most one assignment day.
+ * `start` is `SUBMISSION_WINDOW_OPEN_MINUTE` minutes into `dayKey` (00:00 today); `end` is one
+ * millisecond before the same minute on the next day, so a submission at 23:59:59.999 counts and
+ * one at 00:00:00.000 belongs to the *next* assignment's window instead. Consecutive windows
+ * therefore tile the timeline exactly — no gap, no overlap — and a submission belongs to at most
+ * one assignment day.
  */
 export function submissionWindowBounds(
   dayKey: DayKey,
@@ -84,9 +85,9 @@ export function isInSubmissionWindow(
 /**
  * The assignment date whose window contains the instant `at`.
  *
- * Windows tile the timeline, so every instant lies in exactly one: a submission at or after
- * 16:00 belongs to the window dated that calendar day, an earlier one to the window dated
- * the day before. This is what lets a sync work out *which stored day* a new submission can
+ * Windows tile the timeline, so every instant lies in exactly one: a submission at or after the
+ * open minute belongs to the window dated that calendar day, an earlier one to the window dated
+ * the day before (with the open minute at 00:00 that is always the calendar day itself). This is what lets a sync work out *which stored day* a new submission can
  * have changed, instead of recomputing a guess.
  */
 export function submissionWindowDayFor(
@@ -102,10 +103,11 @@ export function submissionWindowDayFor(
 /**
  * When a student finished, as minutes since the assignment *opened* (0–1439).
  *
- * For windowed days this is minutes since 16:00 on the assignment date, so 17:00 that
- * evening is 60 and 08:00 the next morning is 960 — "earlier is better" keeps meaning
- * earlier. Measured from midnight the next morning would have beaten the same evening,
- * which is the opposite of what a finish-time tiebreak or bonus is for.
+ * For windowed days this is minutes since the window opened (midnight today), so 09:20 is 560
+ * and 18:00 is 1080 — "earlier is better" keeps meaning earlier. (When the window opened at 16:00
+ * and ended the next afternoon, the minute count had to run from 16:00 so that a finish at 17:00
+ * beat one at 08:00 the next morning; with the window inside one calendar day that adjustment is
+ * the identity.)
  *
  * Before the cut-over it is the ordinary minute of the day, exactly as it always was.
  */

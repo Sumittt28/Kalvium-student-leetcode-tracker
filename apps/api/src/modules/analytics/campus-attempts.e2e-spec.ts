@@ -125,8 +125,8 @@ const ours = <T extends { studentId: string }>(rows: T[]) => rows.filter((r) => 
 
 beforeAll(async () => {
   const [a, b, x] = await Promise.all([
-    prisma.campus.create({ data: { name: `${RUN} A`, code: `AA${STAMP}`.slice(0, 10) } }),
-    prisma.campus.create({ data: { name: `${RUN} B`, code: `BB${STAMP}`.slice(0, 10) } }),
+    prisma.campus.create({ data: { name: `${RUN} A`, code: `AA${STAMP}`.slice(0, 10), codingHoursEnabled: true } }),
+    prisma.campus.create({ data: { name: `${RUN} B`, code: `BB${STAMP}`.slice(0, 10), codingHoursEnabled: true } }),
     prisma.campus.create({ data: { name: `${RUN} X`, code: `XX${STAMP}`.slice(0, 10) } }),
   ]);
   ids.campusA = a.id; ids.campusB = b.id; ids.campusX = x.id;

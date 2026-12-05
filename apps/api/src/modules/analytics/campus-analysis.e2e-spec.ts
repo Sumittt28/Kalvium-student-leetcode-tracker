@@ -55,7 +55,7 @@ const userIds: string[] = [];
 const DAYS = ['2099-08-05', '2099-08-12', '2099-08-19', '2099-08-26', '2099-09-02', '2099-09-09'];
 
 async function makeCampus(code: string, name: string): Promise<string> {
-  return (await prisma.campus.create({ data: { code, name: `${RUN} ${name}` } })).id;
+  return (await prisma.campus.create({ data: { code, name: `${RUN} ${name}`, codingHoursEnabled: true } })).id;
 }
 
 async function makeStudent(

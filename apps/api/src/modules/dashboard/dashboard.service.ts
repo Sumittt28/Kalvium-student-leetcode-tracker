@@ -642,8 +642,8 @@ export class DashboardService {
 
     const { startDayKey, endDayKey } = assignmentWindow(dayKey, ASSIGNMENT_LOOKBACK_DAYS);
     // From the submission-window cut-over a floor may only be proven by a submission made
-    // inside [D 16:00, D+1 15:59:59]; a day-key range would credit a morning submission
-    // that the day's result will not count.
+    // inside the window (the assignment day, D 00:00 to D 23:59:59); an instant range stays exact
+    // across the cut-over and matches what the day's stored result counts.
     const windowed = usesSubmissionWindow(dayKey);
     const bounds = windowed ? submissionWindowBounds(dayKey, this.time.timezone) : null;
     const rows = await this.prisma.submission.findMany({

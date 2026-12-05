@@ -35,7 +35,7 @@ let studentId: string;
 
 beforeAll(async () => {
   const [active, infosysOnly] = await Promise.all([
-    prisma.campus.create({ data: { name: `${RUN} Active`, code: `${CODE}A` } }),
+    prisma.campus.create({ data: { name: `${RUN} Active`, code: `${CODE}A`, codingHoursEnabled: true } }),
     prisma.campus.create({ data: { name: `${RUN} Infosys Only`, code: `${CODE}I` } }),
   ]);
   activeCampusId = active.id;

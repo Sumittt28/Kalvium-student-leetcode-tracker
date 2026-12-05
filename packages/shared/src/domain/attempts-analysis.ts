@@ -79,8 +79,8 @@ export const MIN_ATTEMPT_OPTIONS = [1, 2, 3, 5, 10] as const;
  * Inclusive program-day bounds; `endDayKey: null` means "still open".
  *
  * From the submission-window cut-over date a window also carries exact instants
- * (`startAt`/`endAt`, inclusive): 16:00 on the assignment date to 15:59:59.999 the next
- * day. When they are present they decide membership and the day keys are descriptive.
+ * (`startAt`/`endAt`, inclusive): the assignment day itself, 00:00:00 to 23:59:59.999
+ * India time (`submission-window.ts`). When they are present they decide membership and the day keys are descriptive.
  */
 export interface AttemptWindow {
   startDayKey: DayKey;

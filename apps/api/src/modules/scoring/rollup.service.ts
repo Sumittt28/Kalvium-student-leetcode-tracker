@@ -281,9 +281,9 @@ export class RollupService {
       });
 
       // Minutes since the assignment *opened*: the plain minute of the day for assignments
-      // before the submission-window cut-over, minutes since 16:00 from then on. Stored this
-      // way so the leaderboard tiebreak, the early-finish bonus tiers and the Early Bird
-      // badge all keep meaning "earlier is better" across a window that spans midnight.
+      // before the submission-window cut-over, minutes since the window opened (midnight) from
+      // then on. Stored this way so the leaderboard tiebreak, the early-finish bonus tiers and
+      // the Early Bird badge keep meaning "earlier is better".
       const completionMinute = result?.completedAt
         ? completionMinuteFor(dayKey, result.completedAt, this.time.timezone)
         : null;

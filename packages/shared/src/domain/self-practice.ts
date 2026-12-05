@@ -17,7 +17,16 @@
  *    Monday-to-Sunday week, including days after the end date (solving tomorrow's set early
  *    is still working on assigned problems, not "own practice").
  *  * **Others** (`ownPractice` in code): solved problems that are not in the assigned set.
- *    Total - Others = assigned problems solved.
+ *    Total - Others = assigned problems solved, **on any day of that week**.
+ *  * **Other day** (`solvedOtherDay`): of the assigned problems solved, those NOT credited on their
+ *    own assignment day: a catch-up on an earlier day's problem, or a problem solved early. The
+ *    scoring rule ("Solved", bands, streaks, leaderboard) credits an assigned problem only for a
+ *    solve made on its own day, so these count in Total and in Total - Others but not in "Solved".
+ *    Showing them is what keeps the row honest:
+ *
+ *        Total = Solved (on the day) + Other day + Others
+ *
+ *    This is display only: it never changes a score, band or rate.
  *
  * Limits, which the UI states next to the figure
  *
@@ -58,10 +67,14 @@ export interface PracticeAssigned {
 export interface StudentPractice {
   /** Different problems with an accepted submission in the window. */
   solvedAll: number;
-  /** Of those, how many were in the student's assigned set that week. */
+  /** Of those, how many were in the student's assigned set that week (any day). */
   solvedAssigned: number;
   /** Of those, how many were not: the student's own practice. */
   ownPractice: number;
+  /** Of `solvedAssigned`: credited on their own assignment day (what the "Solved" column counts). */
+  solvedOnDay: number;
+  /** Of `solvedAssigned`: solved on a different day than assigned (late catch-up or early). */
+  solvedOtherDay: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -99,6 +112,13 @@ export function summarisePractice(input: {
   window: PracticeWindow;
   submissions: readonly PracticeSubmission[];
   assigned: readonly PracticeAssigned[];
+  /**
+   * Assigned problems the scoring rule credited as solved ON their own assignment day, from the
+   * stored daily statuses (the same source as the "Solved" column). Only credits that also have an
+   * accepted submission in the window and are in the assigned set are counted, so an older
+   * ever-solved status can never inflate the on-the-day figure.
+   */
+  credited: readonly PracticeAssigned[];
 }): Map<string, StudentPractice> {
   const { window } = input;
 
@@ -109,6 +129,12 @@ export function summarisePractice(input: {
     set.add(row.titleSlug);
   }
 
+  const creditedBy = new Map<string, Set<string>>();
+  for (const row of input.credited) {
+    let set = creditedBy.get(row.studentId);
+    if (!set) creditedBy.set(row.studentId, (set = new Set()));
+    set.add(row.titleSlug);
+  }
   const solvedBy = new Map<string, Set<string>>();
   for (const row of input.submissions) {
     if (row.status !== 'ACCEPTED') continue;
@@ -122,12 +148,20 @@ export function summarisePractice(input: {
   for (const studentId of input.studentIds) {
     const solved = solvedBy.get(studentId) ?? new Set<string>();
     const assigned = assignedBy.get(studentId) ?? new Set<string>();
+    const credited = creditedBy.get(studentId) ?? new Set<string>();
     let solvedAssigned = 0;
-    for (const slug of solved) if (assigned.has(slug)) solvedAssigned += 1;
+    let solvedOnDay = 0;
+    for (const slug of solved) {
+      if (!assigned.has(slug)) continue;
+      solvedAssigned += 1;
+      if (credited.has(slug)) solvedOnDay += 1;
+    }
     result.set(studentId, {
       solvedAll: solved.size,
       solvedAssigned,
       ownPractice: solved.size - solvedAssigned,
+      solvedOnDay,
+      solvedOtherDay: solvedAssigned - solvedOnDay,
     });
   }
   return result;
@@ -156,8 +190,17 @@ export const PRACTICE_COLUMN_DEFINITIONS: readonly PracticeColumnDefinition[] = 
     description:
       'Every different LeetCode problem the student has an accepted solution for, from Monday up to ' +
       'the End Date (today, if the End Date is today). It includes assigned and non-assigned problems, ' +
-      'and a problem solved several times counts once. It is not the same as the "Solved" column, which ' +
-      'counts only assigned questions over the selected dates.',
+      'and a problem solved several times counts once. Total = Solved + Other day + Others, where ' +
+      '"Solved" is the same-week figure from the Weekly columns.',
+  },
+  {
+    term: 'Other day',
+    rule: 'Assigned problems solved on a different day than assigned',
+    description:
+      'Assigned problems the student solved this week, but not on the day they were assigned: a ' +
+      'catch-up on an earlier day\'s problem, or a problem solved early. They are assigned questions, so ' +
+      'they are in Total and in Total \u2212 Others, but they are not counted in "Solved", which credits an ' +
+      'assigned problem only when it is solved on its own day.',
   },
   {
     term: 'Others',
@@ -165,7 +208,7 @@ export const PRACTICE_COLUMN_DEFINITIONS: readonly PracticeColumnDefinition[] = 
     description:
       'Problems the student solved outside the questions Coding Hours gave them that week, so their ' +
       'self-started practice. Assigned problems, even if solved early or late, are not counted here. ' +
-      'Total \u2212 Others = assigned problems solved.',
+      'Total \u2212 Others = assigned problems solved, on any day that week.',
   },
   {
     term: '\u2014',

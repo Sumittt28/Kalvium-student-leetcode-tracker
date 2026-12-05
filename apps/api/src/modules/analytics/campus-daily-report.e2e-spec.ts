@@ -90,7 +90,7 @@ async function scoreDay(studentId: string, dayKey: string, assignmentId: string,
 
 beforeAll(async () => {
   const [active, inactive] = await Promise.all([
-    prisma.campus.create({ data: { name: `${RUN} Active`, code: `AC${STAMP}`.slice(0, 10) } }),
+    prisma.campus.create({ data: { name: `${RUN} Active`, code: `AC${STAMP}`.slice(0, 10), codingHoursEnabled: true } }),
     prisma.campus.create({ data: { name: `${RUN} Inactive`, code: `IN${STAMP}`.slice(0, 10) } }),
   ]);
   activeCampusId = active.id;

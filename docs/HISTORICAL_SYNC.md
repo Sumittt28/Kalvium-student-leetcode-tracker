@@ -4,8 +4,7 @@ What happens when an assignment is entered *after* the date it applies to — an
 sync has to do more than recompute today.
 
 > **From 12 Oct 2026 this no longer applies to new assignments.** Coding Hours assignments dated
-> on or after that day count only submissions made from 16:00 on the assignment day to 15:59 the
-> next day — see [SUBMISSION_WINDOW.md](SUBMISSION_WINDOW.md). The rule below still governs every
+> on or after that day count only submissions made on the assignment day itself (00:00-23:59 India time) — see [SUBMISSION_WINDOW.md](SUBMISSION_WINDOW.md). The rule below still governs every
 > earlier assignment and is unchanged for them.
 
 ## The rule (assignments before 12 Oct 2026)

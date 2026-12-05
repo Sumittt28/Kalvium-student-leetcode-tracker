@@ -73,7 +73,7 @@ export const ASSIGNMENT_LOOKBACK_DAYS = 2;
  *  * `1` — original: `solvedCount` measured over the lookback window only.
  *  * `2` — ever-solved `solvedCount`, windowed figures separated into `inWindow*`.
  *
- * The 16:00 -> 15:59 submission window (`submission-window.ts`) is **not** a version bump,
+ * The submission window (`submission-window.ts`: the assignment day itself, 00:00-23:59 India time) is **not** a version bump,
  * on purpose. It applies by *assignment date* — from `SUBMISSION_WINDOW_EFFECTIVE_DAY` on —
  * and can change nothing already stored: no row for an earlier day is affected, and no row
  * for a later day exists yet. Bumping would flag every stored day stale and re-derive tens
@@ -209,9 +209,11 @@ export function assignmentDaysAffectedBy(
 ): DayKey[] {
   const span = Math.abs(lookbackDays);
   const days: DayKey[] = [];
-  // Under the submission window a submission made before 16:00 counts for the assignment
-  // dated the *previous* day, so that day's stored result is now stale too. Only from the
-  // cut-over date: before it, a submission can never reach an earlier assignment.
+  // The previous day is included as a safe superset. When the window opened at 16:00, a morning
+  // submission belonged to the PREVIOUS day's assignment, so that day's stored result went stale.
+  // With the window now the whole calendar day a submission only affects its own day, so this extra
+  // recompute is no longer required; it is kept because it is cheap and harmless, and removing it
+  // would be a behaviour change that this comment-only fix deliberately does not make.
   const previous = addDays(submissionDayKey, -1);
   if (usesSubmissionWindow(previous)) days.push(previous);
   for (let offset = 0; offset <= span; offset += 1) {
@@ -253,7 +255,7 @@ export function calculateAssignmentCompletion(
   lookbackDays: number = ASSIGNMENT_LOOKBACK_DAYS,
   timeZone: string = DEFAULT_PROGRAM_TIMEZONE,
 ): AssignmentCompletionResult {
-  // From the cut-over date, only submissions made inside [D 16:00, D+1 15:59:59] exist as
+  // From the cut-over date, only submissions made inside the window (D 00:00 to D 23:59:59) exist as
   // far as this assignment is concerned: everything else is dropped *before* matching, so
   // the ever-solved and in-window figures coincide, `attempts` counts only window
   // submissions, and a problem solved last week earns nothing. Earlier days keep the older
