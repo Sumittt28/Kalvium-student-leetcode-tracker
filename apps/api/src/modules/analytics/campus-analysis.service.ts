@@ -41,7 +41,7 @@ import {
   type DayKey,
   type StudentAnalysis,
   type StudentWeek,
-  practiceWindow,
+  practiceWindowFor,
   summarisePractice,
   type StudentPractice,
 } from '@dsa/shared';
@@ -1046,7 +1046,7 @@ export class CampusAnalysisService {
     // --- Own practice (informational): what students solve beyond the assigned set ---
     // A failure here must never take the existing screen down, so it is isolated: on any
     // error the new columns are simply absent and every other figure is untouched.
-    const practice = await this.loadSelfPractice(studentIds, range.to);
+    const practice = await this.loadSelfPractice(studentIds, range.from, range.to);
 
     // --- Banner 3: Student-wise data (build first, aggregate up) ---
     const pct = (num: number, den: number): number | null => den > 0 ? Math.round((num / den) * 1000) / 10 : null;
@@ -1196,21 +1196,25 @@ export class CampusAnalysisService {
   }
 
   /**
-   * "Own practice" for every student, for the Monday-to-Sunday week containing `asOf`, counted
-   * up to `asOf`. See `@dsa/shared` `self-practice` for the definitions and their limits.
+   * "Own practice" for every student, over the dates selected on the page (`from` to `to`
+   * inclusive), so these columns always describe the same period as the Weekly columns beside
+   * them. (It used to be Monday-to-the-End-Date of the End Date's week, which collapsed to a
+   * single day on a Monday and read 0 for everyone.) See `@dsa/shared` `self-practice` for the
+   * definitions and their limits.
    *
    * Two reads for the whole campus (accepted submissions in the window; problems assigned
    * that week), then one pure function. Returns null instead of throwing.
    */
   private async loadSelfPractice(
     studentIds: string[],
-    asOf: string,
+    from: string,
+    to: string,
   ): Promise<{
     byStudent: Map<string, StudentPractice>;
     meta: { from: string; to: string; weekEnd: string; dataAsOf: string | null };
   } | null> {
     try {
-      const window = practiceWindow(asOf);
+      const window = practiceWindowFor(from, to);
 
       const [submissions, assigned, credited, lastSync] = await Promise.all([
         this.prisma.$queryRaw<{ studentId: string; titleSlug: string; dayKey: string }[]>`
@@ -1239,7 +1243,7 @@ export class CampusAnalysisService {
           JOIN "daily_problem_statuses" dps ON dps."dailyStatusId" = ds.id
           JOIN "problems" p ON p.id = dps."problemId"
           WHERE ds."studentId" = ANY(${studentIds}::uuid[])
-            AND ds."dayKey" >= ${window.weekStart}
+            AND ds."dayKey" >= ${window.from}
             AND ds."dayKey" <= ${window.to}
             AND dps."status"::text = 'ACCEPTED'
         `,

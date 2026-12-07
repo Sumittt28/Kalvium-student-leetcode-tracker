@@ -144,7 +144,8 @@ export default function CampusAnalysisPage() {
   // Quick-select presets
   const applyPreset = (label: string) => {
     const today = new Date();
-    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    // Local calendar date (not toISOString, which is UTC and would give yesterday before 05:30 IST).
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const shift = (d: Date, n: number) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
     switch (label) {
       case 'last5': setStartDate(fmt(shift(today, -4))); setEndDate(fmt(today)); break;
@@ -317,7 +318,7 @@ export default function CampusAnalysisPage() {
               />
               <div className="px-5 pb-4">
                 {data.dailyBreakdown.every((d) => d.totalAssigned === 0) ? (
-                  <EmptyState title="No assignments" description="No questions were assigned during this week." />
+                  <EmptyState title="No assignments" description="No questions were assigned in the selected dates." />
                 ) : (
                   <TableShell>
                     <thead>
@@ -383,7 +384,7 @@ export default function CampusAnalysisPage() {
             <Card>
               <CardHeader
                 title="Student-wise Weekly Performance"
-                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding). The Solved this week columns show every problem a student solved on LeetCode this week, and how many were beyond the assigned set."
+                description="Each student's daily assignments, attempts, solves, and overall performance band. Bands combine attempt rate (showing up) and solve rate (succeeding). The Solved (selected dates) columns show every problem a student solved on LeetCode in the dates selected above, and how many were beyond the assigned set."
               />
               <div className="px-5 pb-4">
                 {/* Band summary pills */}
@@ -435,11 +436,11 @@ export default function CampusAnalysisPage() {
                   </div>
                 </details>
 
-                {/* Legend for the "Solved this week" columns (Total / Others). Open by default. */}
+                {/* Legend for the "Solved (selected dates)" columns (Total / Other day / Others). Open by default. */}
                 {data.practice && (
                   <details open className="mb-4 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2">
                     <summary className="cursor-pointer text-xs font-medium text-[var(--color-fg-muted)]">
-                      What do the Solved this week columns mean?
+                      What do the Solved (selected dates) columns mean?
                     </summary>
                     <div className="mt-3 space-y-2">
                       {PRACTICE_COLUMN_DEFINITIONS.map((def) => (
@@ -509,9 +510,9 @@ export default function CampusAnalysisPage() {
                             <th
                               colSpan={3}
                               className="whitespace-nowrap border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-1 py-1.5 text-center text-xs font-semibold"
-                              title={`Solved this week: ${data.practice.from} to ${data.practice.to} (Monday of the End Date's week up to the End Date). Total = different problems solved. Total = Solved (on the day) + Other day + Others. Total \u2212 Others = assigned problems solved on any day.`}
+                              title={`Solved in the selected dates: ${data.practice.from} to ${data.practice.to}, the same dates as the Weekly columns. Total = different problems solved. Total = Solved (on the day) + Other day + Others. Total \u2212 Others = assigned problems solved on any day.`}
                             >
-                              Solved this week
+                              Solved (selected dates)
                             </th>
                           )}
                           <th

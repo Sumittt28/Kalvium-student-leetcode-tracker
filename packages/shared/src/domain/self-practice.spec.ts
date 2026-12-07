@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PRACTICE_COLUMN_DEFINITIONS,
   practiceWindow,
+  practiceWindowFor,
   summarisePractice,
   type PracticeSubmission,
 } from './self-practice';
@@ -224,5 +225,63 @@ describe('legend states the identity so the columns cannot be misread', () => {
   it("says 'Solved' credits only a solve made on the assigned day, and that Other day is not in it", () => {
     expect(text).toMatch(/Solved.*(own day|same day|day they were assigned)/);
     expect(PRACTICE_COLUMN_DEFINITIONS.find((d) => d.term === 'Other day')!.description).toContain('not counted in "Solved"');
+  });
+});
+
+
+describe('practiceWindowFor: the window is the dates selected on the page', () => {
+  it('covers exactly the selected dates, and reads the assigned set across the whole calendar weeks they touch', () => {
+    // The page default "Last 5 days" on a Monday: Thu 3 Dec -> Mon 7 Dec. Used to collapse to Mon 7 Dec alone.
+    expect(practiceWindowFor('2026-12-03', '2026-12-07')).toEqual({
+      from: '2026-12-03', to: '2026-12-07', weekStart: '2026-11-30', weekEnd: '2026-12-13',
+    });
+  });
+
+  it('is identical to the old Monday-to-date week whenever the range starts on a Monday', () => {
+    for (const asOf of ['2026-11-30', '2026-12-02', '2026-12-04', '2026-12-06']) {
+      expect(practiceWindowFor(practiceWindow(asOf).from, asOf)).toEqual(practiceWindow(asOf));
+    }
+  });
+
+  it('handles a single day, a Sunday end, and ranges across several weeks and a year end', () => {
+    expect(practiceWindowFor('2026-12-07', '2026-12-07')).toEqual({ from: '2026-12-07', to: '2026-12-07', weekStart: '2026-12-07', weekEnd: '2026-12-13' });
+    expect(practiceWindowFor('2026-12-01', '2026-12-06')).toMatchObject({ weekStart: '2026-11-30', weekEnd: '2026-12-06' });
+    expect(practiceWindowFor('2026-11-13', '2026-12-07')).toMatchObject({ weekStart: '2026-11-09', weekEnd: '2026-12-13' });
+    expect(practiceWindowFor('2026-12-30', '2027-01-02')).toMatchObject({ weekStart: '2026-12-28', weekEnd: '2027-01-03' });
+  });
+
+  it('rejects a malformed day or a start after the end', () => {
+    expect(() => practiceWindowFor('nope', '2026-12-07')).toThrow();
+    expect(() => practiceWindowFor('2026-12-03', 'nope')).toThrow();
+    expect(() => practiceWindowFor('2026-12-08', '2026-12-07')).toThrow(/after/);
+  });
+
+  it('counts solves from the first selected day, not just the last week (the all-zero Monday bug)', () => {
+    const window = practiceWindowFor('2026-12-03', '2026-12-07');
+    const r = summarisePractice({
+      studentIds: ['aditya'],
+      window,
+      credited: [{ studentId: 'aditya', titleSlug: 'a' }, { studentId: 'aditya', titleSlug: 'b' }],
+      assigned: [{ studentId: 'aditya', titleSlug: 'a' }, { studentId: 'aditya', titleSlug: 'b' }, { studentId: 'aditya', titleSlug: 'c' }],
+      submissions: [
+        sub('aditya', 'a', '2026-12-03'), sub('aditya', 'b', '2026-12-04'), sub('aditya', 'c', '2026-12-05'),
+        sub('aditya', 'own', '2026-12-04'),
+        sub('aditya', 'before-range', '2026-12-02'), // the day before the range: not counted
+      ],
+    });
+    expect(r.get('aditya')).toEqual({ solvedAll: 4, solvedAssigned: 3, ownPractice: 1, solvedOnDay: 2, solvedOtherDay: 1 });
+    // with the OLD window (Monday 7 Dec only) the same student reads 0 across the board
+    const old = summarisePractice({ studentIds: ['aditya'], window: practiceWindow('2026-12-07'), credited: [], assigned: [], submissions: [sub('aditya', 'a', '2026-12-03')] });
+    expect(old.get('aditya')).toMatchObject({ solvedAll: 0 });
+  });
+});
+
+describe('legend describes the selected dates, not "this week"', () => {
+  const total = PRACTICE_COLUMN_DEFINITIONS.find((d) => d.term === 'Total')!;
+  it('Total is about the selected dates', () => {
+    expect(total.rule).toContain('selected dates');
+    expect(total.description).toContain('Start Date');
+    expect(total.description).toContain('End Date');
+    expect(`${total.rule} ${total.description}`).not.toMatch(/from Monday/);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The "Solved this week" columns against a real database.
+ * The "Solved (selected dates)" columns against a real database.
  *
  * One identity must hold on EVERY row of the Coding Hours overview, because mentors read the
  * columns side by side:
@@ -177,7 +177,7 @@ async function overview() {
   return { r, by };
 }
 
-describe('Solved this week: Total, Other day, Others', () => {
+describe('Solved (selected dates): Total, Other day, Others, on a week-aligned range', () => {
   it('breaks every shape of student down correctly', async () => {
     const { by } = await overview();
     expect(by.get('onDay')!.practice).toEqual({ solvedAll: 4, solvedAssigned: 4, ownPractice: 0, solvedOnDay: 4, solvedOtherDay: 0 });
@@ -223,5 +223,70 @@ describe('Solved this week: Total, Other day, Others', () => {
     const r = await service.codingHoursOverview(admin, { campusId, from: WEEK_START, to: '2099-08-07' });
     const early = r.students.find((s) => s.email.includes('-early@'))!;
     expect(early.practice!.solvedAll).toBe(early.weekly.solved + early.practice!.solvedOtherDay! + early.practice!.ownPractice);
+  });
+});
+
+/** The window is the dates selected on the page. It used to be Monday-to-End-Date of the End Date's week. */
+async function over(from: string, to: string) {
+  const r = await service.codingHoursOverview(admin, { campusId, from, to });
+  const by = new Map(r.students.map((s) => [s.email.replace(`${RUN}-`, '').replace('@pr.invalid', ''), s]));
+  return { r, by };
+}
+
+describe('the practice columns cover the dates selected, not "Monday of the End Date\'s week"', () => {
+  it('reports the selected dates as its window', async () => {
+    const { r } = await over('2099-08-04', '2099-08-05');
+    expect(r.practice).toMatchObject({ from: '2099-08-04', to: '2099-08-05' });
+  });
+
+  it('a range that starts mid-week counts from its first day (Tue-Wed, not Mon-Wed)', async () => {
+    const { by } = await over('2099-08-04', '2099-08-05');
+    // onDay solved Monday's pair (outside the range) and Tuesday's pair (inside): only Tuesday's counts.
+    expect(by.get('onDay')!.practice).toEqual({ solvedAll: 2, solvedAssigned: 2, ownPractice: 0, solvedOnDay: 2, solvedOtherDay: 0 });
+    // late solved Monday's problems on Wednesday: inside the range, assigned (Monday is in the same week) but not on their day.
+    expect(by.get('late')!.practice).toEqual({ solvedAll: 2, solvedAssigned: 2, ownPractice: 0, solvedOnDay: 0, solvedOtherDay: 2 });
+  });
+
+  it('THE BUG: a range ending on the first day of a week no longer collapses to that one day', async () => {
+    // Thu 30 Jul -> Mon 3 Aug. The old window was Mon 3 Aug alone, so a student with work in Thu-Sun read 0.
+    const { by } = await over('2099-07-30', '2099-08-03');
+    expect(by.get('mix')!.practice).toEqual({ solvedAll: 3, solvedAssigned: 2, ownPractice: 1, solvedOnDay: 2, solvedOtherDay: 0 }); // 'own-old' on 30 Jul is inside
+    expect(by.get('onDay')!.practice!.solvedAll).toBe(2); // Monday's pair, solved on Monday
+    // and nothing is lost for a student who did nothing in the range
+    expect(by.get('idle')!.practice).toEqual({ solvedAll: 0, solvedAssigned: 0, ownPractice: 0, solvedOnDay: 0, solvedOtherDay: 0 });
+  });
+
+  it('a single day is its own window', async () => {
+    const { by } = await over('2099-08-04', '2099-08-04');
+    expect(by.get('onDay')!.practice).toEqual({ solvedAll: 2, solvedAssigned: 2, ownPractice: 0, solvedOnDay: 2, solvedOtherDay: 0 });
+    expect(by.get('own')!.practice).toEqual({ solvedAll: 3, solvedAssigned: 0, ownPractice: 3, solvedOnDay: 0, solvedOtherDay: 0 });
+  });
+
+  it('the identity holds on EVERY row for ranges of every shape: single day, mid-week, week-aligned, across weeks, past the data', async () => {
+    const ranges: [string, string][] = [
+      ['2099-08-03', '2099-08-03'], ['2099-08-04', '2099-08-04'], ['2099-08-03', '2099-08-05'], ['2099-08-04', '2099-08-05'],
+      ['2099-08-05', '2099-08-07'], ['2099-07-30', '2099-08-03'], ['2099-07-27', '2099-08-07'], ['2099-08-01', '2099-08-09'],
+    ];
+    let rows = 0;
+    for (const [from, to] of ranges) {
+      const { r } = await over(from, to);
+      for (const s of r.students) {
+        const p = s.practice;
+        if (!p) continue;
+        rows += 1;
+        const label = `${s.email} ${from}..${to}`;
+        expect(p.solvedAll, label).toBe(s.weekly.solved + p.solvedOtherDay! + p.ownPractice);
+        expect(p.solvedAll - p.ownPractice, label).toBe(p.solvedAssigned);
+        expect(p.solvedOnDay, label).toBe(s.weekly.solved);
+        expect(Math.min(p.solvedOnDay!, p.solvedOtherDay!, p.ownPractice), label).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(rows).toBe(ranges.length * 6);
+  });
+
+  it('a week-aligned range gives exactly what the old Monday-to-End-Date window gave', async () => {
+    const { by } = await over(WEEK_START, ASOF);
+    expect(by.get('mix')!.practice).toEqual({ solvedAll: 5, solvedAssigned: 3, ownPractice: 2, solvedOnDay: 2, solvedOtherDay: 1 });
+    expect(by.get('late')!.practice).toEqual({ solvedAll: 2, solvedAssigned: 2, ownPractice: 0, solvedOnDay: 0, solvedOtherDay: 2 });
   });
 });
