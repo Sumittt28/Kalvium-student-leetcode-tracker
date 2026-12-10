@@ -119,6 +119,34 @@ export interface QuestionEmailSender {
   emailSignOffTitle: string | null;
 }
 
+/** One submission on a student's timeline. Plain data: nothing here is a flag, label or score. */
+export interface SubmissionTimelineRow {
+  n: number;
+  /** ISO instant; shown in program time (IST). */
+  at: string;
+  titleSlug: string;
+  title: string;
+  url: string;
+  accepted: boolean;
+  language: string | null;
+  /** `null` = LeetCode's difficulty is not known: shown as unknown. */
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  /** In a Coding Hours set given to the student's campus. */
+  assigned: boolean;
+  /** Seconds since the previous submission of any kind; null for the first of the day. */
+  gapSeconds: number | null;
+  /** Accepted rows only: seconds since the previous accepted submission. */
+  gapFromAcceptedSeconds: number | null;
+}
+export interface SubmissionTimeline {
+  student: { id: string; name: string };
+  day: string;
+  lastSyncedAt: string | null;
+  summary: { submissions: number; accepted: number };
+  rows: SubmissionTimelineRow[];
+  recentDays: { day: string; submissions: number; accepted: number }[];
+}
+
 export interface CodingHoursOverview {
   range: { from: string; to: string; label: string };
   campus: { id: string; code: string; name: string };
@@ -565,6 +593,10 @@ export const api = {
 
   codingHoursOverview: (params: { campusId: string; from?: string; to?: string }) =>
     apiFetch<CodingHoursOverview>(`/campus-analysis/coding-hours-overview${qs(params)}`),
+
+  /** One student's submissions on a day, in order, with the gap since the previous one. Mentors and admins only. */
+  submissionTimeline: (studentId: string, day?: string) =>
+    apiFetch<SubmissionTimeline>(`/submission-timeline/students/${studentId}${qs({ day })}`),
 
   /** A student's pace flags, newest first, including dismissed ones. Mentors and admins only. */
   paceFlagsForStudent: (studentId: string) =>

@@ -643,7 +643,16 @@ export default function CampusAnalysisPage() {
                             <tr key={s.studentId} className="group hover:bg-[var(--color-surface-sunken)]">
                               {/* Sticky student column */}
                               <td className="sticky left-0 z-20 w-[220px] min-w-[220px] max-w-[220px] border-r border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-2 text-xs group-hover:bg-[var(--color-surface-sunken)]">
-                                <div className="truncate font-medium">{s.name}</div>
+                                <div className="truncate font-medium">
+                                  {/* Mentors and admins (the only ones sent `pace`) can open the student's submission timeline. */}
+                                  {data.pace ? (
+                                    <Link href={`/students/${s.studentId}#timeline`} className="hover:underline" title="Open this student's submission timeline">
+                                      {s.name}
+                                    </Link>
+                                  ) : (
+                                    s.name
+                                  )}
+                                </div>
                                 {s.email !== s.name && (
                                   <div className="truncate text-[10px] text-[var(--color-fg-muted)]">{s.email}</div>
                                 )}
@@ -657,7 +666,21 @@ export default function CampusAnalysisPage() {
                                   <td className={`px-1.5 py-2 text-center tabular-nums text-xs ${
                                     day.assigned > 0 && day.attempted === 0 ? 'text-red-500' : ''
                                   }`}>
-                                    {day.assigned > 0 ? day.attempted : <span className="text-[var(--color-fg-muted)]">—</span>}
+                                    {day.assigned > 0 ? (
+                                      data.pace && day.attempted > 0 ? (
+                                        <Link
+                                          href={`/students/${s.studentId}?day=${day.date}#timeline`}
+                                          className="underline decoration-dotted underline-offset-2"
+                                          title={`Open ${s.name}'s submissions on ${day.date}, with the time between each`}
+                                        >
+                                          {day.attempted}
+                                        </Link>
+                                      ) : (
+                                        day.attempted
+                                      )
+                                    ) : (
+                                      <span className="text-[var(--color-fg-muted)]">—</span>
+                                    )}
                                   </td>
                                   <td className={`px-1.5 py-2 text-center tabular-nums text-xs ${
                                     day.solved === day.assigned && day.assigned > 0

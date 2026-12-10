@@ -4,6 +4,7 @@ import { use } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { PaceReviewPanel } from '@/components/pace-review-panel';
+import { SubmissionTimelinePanel } from '@/components/submission-timeline';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import {
   BATCH_CHANGE_SOURCE_LABELS,
@@ -362,6 +363,8 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
           </TableShell>
         )}
       </Card>
+
+      <SubmissionTimelinePanel studentId={id} />
 
       <PaceReviewPanel studentId={id} />
 

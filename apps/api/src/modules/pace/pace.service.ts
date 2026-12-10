@@ -359,8 +359,8 @@ export class PaceService {
 
   // ---------------------------------------------------------------------------------------------
 
-  /** Difficulty for each slug: `Problem` first, then the cache, then LeetCode (bounded). */
-  private async difficultiesFor(
+  /** Difficulty for each slug: `Problem` first, then the cache, then LeetCode (bounded). Also used by the submission timeline. */
+  async difficultiesFor(
     slugs: string[],
     maxLookups: number,
   ): Promise<{ difficulty: Map<string, PaceDifficulty>; looked: number }> {
@@ -403,8 +403,8 @@ export class PaceService {
     return { difficulty, looked };
   }
 
-  /** Every problem ever assigned, by campus (`null` = assigned to everyone). */
-  private async assignedSlugsByCampus(): Promise<Map<string | null, Set<string>>> {
+  /** Every problem ever assigned, by campus (`null` = assigned to everyone). Also used by the submission timeline. */
+  async assignedSlugsByCampus(): Promise<Map<string | null, Set<string>>> {
     const rows = await this.prisma.assignmentProblem.findMany({
       select: { problem: { select: { titleSlug: true } }, assignment: { select: { campusId: true } } },
     });
