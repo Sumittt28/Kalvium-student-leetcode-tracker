@@ -1,6 +1,6 @@
 'use client';
 
-import { use } from 'react';
+import React, { use, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { PaceReviewPanel } from '@/components/pace-review-panel';
@@ -16,6 +16,7 @@ import {
   type CampusHistoryEntry,
 } from '@dsa/shared';
 
+import type { StudentProfile } from '@dsa/shared';
 import { api } from '@/lib/api';
 import { cn, formatPercent, timeAgo } from '@/lib/utils';
 import { BatchChip, CampusChip } from '@/components/scope-filter';
@@ -229,6 +230,11 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         />
       </div>
 
+      {/* What a mentor opens this page for sits first; the reference material below can be expanded. */}
+      <SubmissionTimelinePanel studentId={id} />
+
+      <PaceReviewPanel studentId={id} />
+
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader
@@ -287,8 +293,10 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         </Card>
       </div>
 
-      <Card>
-        <CardHeader title="Achievements" />
+      <CollapsibleCard
+        title="Achievements"
+        summary={`${data.achievements.filter((x) => x.earned).length} of ${data.achievements.length} earned`}
+      >
         <div className="grid gap-2 p-5 sm:grid-cols-2 lg:grid-cols-3">
           {data.achievements.map((achievement) => (
             <div
@@ -321,52 +329,9 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
             </div>
           ))}
         </div>
-      </Card>
+      </CollapsibleCard>
 
-      <Card>
-        <CardHeader title="Recent days" />
-        {data.recentDays.length === 0 ? (
-          <EmptyState title="No recorded days yet" />
-        ) : (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Date</Th>
-                <Th className="text-right">Solved</Th>
-                <Th>Completion</Th>
-                <Th>Finished at</Th>
-                <Th className="text-right">Score</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentDays.map((day) => (
-                <tr key={day.dayKey}>
-                  <Td className="tabular-nums">{day.dayKey}</Td>
-                  <Td className="text-right tabular-nums">
-                    {day.solvedCount} / {day.assignedCount}
-                  </Td>
-                  <Td className="w-40">
-                    <ProgressBar
-                      value={
-                        day.assignedCount > 0 ? (day.solvedCount / day.assignedCount) * 100 : 0
-                      }
-                      label={`${day.dayKey} completion`}
-                    />
-                  </Td>
-                  <Td className="tabular-nums text-[var(--color-fg-muted)]">
-                    {day.completionTime ?? '—'}
-                  </Td>
-                  <Td className="text-right font-medium tabular-nums">{day.score}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        )}
-      </Card>
-
-      <SubmissionTimelinePanel studentId={id} />
-
-      <PaceReviewPanel studentId={id} />
+      <RecentDaysCard days={data.recentDays} />
 
       <CampusHistorySection history={data.campusHistory} currentCampusName={data.campusName} />
 
@@ -388,6 +353,83 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/** A card that starts collapsed: reference material that should not push the working data down the page. */
+function CollapsibleCard({ title, summary, children }: { title: string; summary?: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4">
+          <span className="text-sm font-semibold tracking-tight">{title}</span>
+          <span className="text-xs text-[var(--color-fg-muted)]">
+            {summary ? `${summary} \u00b7 ` : ''}
+            <span className="group-open:hidden">Show</span>
+            <span className="hidden group-open:inline">Hide</span>
+          </span>
+        </summary>
+        <div className="border-t border-[var(--color-border)]">{children}</div>
+      </details>
+    </Card>
+  );
+}
+
+/** How many days are listed before "Show all": a week is what a mentor scans. */
+const RECENT_DAYS_SHOWN = 7;
+
+function RecentDaysCard({ days }: { days: StudentProfile['recentDays'] }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? days : days.slice(0, RECENT_DAYS_SHOWN);
+  return (
+    <Card>
+      <CardHeader
+        title="Recent days"
+        description={days.length > RECENT_DAYS_SHOWN && !showAll ? `Latest ${RECENT_DAYS_SHOWN} of ${days.length} days` : undefined}
+      />
+      {days.length === 0 ? (
+        <EmptyState title="No recorded days yet" />
+      ) : (
+        <>
+          <TableShell>
+            <thead>
+              <tr>
+                <Th>Date</Th>
+                <Th className="text-right">Solved</Th>
+                <Th>Completion</Th>
+                <Th>Finished at</Th>
+                <Th className="text-right">Score</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((day) => (
+                <tr key={day.dayKey}>
+                  <Td className="tabular-nums">{day.dayKey}</Td>
+                  <Td className="text-right tabular-nums">
+                    {day.solvedCount} / {day.assignedCount}
+                  </Td>
+                  <Td className="w-40">
+                    <ProgressBar
+                      value={day.assignedCount > 0 ? (day.solvedCount / day.assignedCount) * 100 : 0}
+                      label={`${day.dayKey} completion`}
+                    />
+                  </Td>
+                  <Td className="tabular-nums text-[var(--color-fg-muted)]">{day.completionTime ?? '\u2014'}</Td>
+                  <Td className="text-right font-medium tabular-nums">{day.score}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </TableShell>
+          {days.length > RECENT_DAYS_SHOWN ? (
+            <div className="border-t border-[var(--color-border)] px-5 py-3">
+              <button onClick={() => setShowAll((v) => !v)} className="text-xs text-[var(--color-brand)] hover:underline">
+                {showAll ? 'Show fewer days' : `Show all ${days.length} days`}
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </Card>
   );
 }
 
