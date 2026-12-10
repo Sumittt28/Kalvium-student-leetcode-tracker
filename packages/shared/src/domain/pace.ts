@@ -254,3 +254,51 @@ export const PACE_DEFINITION =
   'and students do not see it.';
 
 export const PACE_TIER_LABEL: Record<PaceTier, string> = { REVIEW: 'Review', HIGH: 'High' };
+
+// ---------------------------------------------------------------------------------------------
+// Review: what a mentor decides about a flag
+// ---------------------------------------------------------------------------------------------
+
+export type PaceReviewStatus = 'OPEN' | 'REVIEWED' | 'FALSE_POSITIVE' | 'CONFIRMED';
+
+/** The decisions a mentor can record, in the order the buttons appear. `OPEN` reopens a flag. */
+export const PACE_REVIEW_DECISIONS: readonly PaceReviewStatus[] = ['REVIEWED', 'FALSE_POSITIVE', 'CONFIRMED'];
+
+export const PACE_STATUS_LABEL: Record<PaceReviewStatus, string> = {
+  OPEN: 'Not reviewed',
+  REVIEWED: 'Reviewed',
+  FALSE_POSITIVE: 'False positive',
+  CONFIRMED: 'Confirmed',
+};
+
+/** What each decision means, for the button tooltips: the words a mentor sees must not drift. */
+export const PACE_STATUS_HELP: Record<PaceReviewStatus, string> = {
+  OPEN: 'Not looked at yet.',
+  REVIEWED: 'Looked at it; nothing conclusive either way.',
+  FALSE_POSITIVE: 'Looked at it and this is normal for this student. The flag is hidden.',
+  CONFIRMED: 'Spoke to the student and the concern is real.',
+};
+
+export const PACE_REVIEW_NOTE_MAX = 500;
+
+/**
+ * Whether a flag computed for a new day takes over the decision a mentor already made on the same
+ * student's earlier flag.
+ *
+ * Flags are computed every day over a 14-day window, so a student who keeps the same pattern is
+ * flagged again tomorrow. Without this a mentor who marked someone a false positive would have to do
+ * it again every single day, and the decision would mean nothing.
+ *
+ * The one exception is **escalation**: a student reviewed at Review who has since become High has
+ * done something the mentor did not look at (classmates' answers), so that flag starts open.
+ */
+export function shouldInheritReview(
+  previous: { tier: PaceTier; status: PaceReviewStatus },
+  nextTier: PaceTier,
+): boolean {
+  if (previous.status === 'OPEN') return false;
+  return !(previous.tier === 'REVIEW' && nextTier === 'HIGH');
+}
+
+/** How far back a decision is carried: the window the flag itself is computed over. */
+export const PACE_REVIEW_CARRY_DAYS = PACE_RULES.windowDays - 1;

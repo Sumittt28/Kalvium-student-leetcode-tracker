@@ -22,9 +22,11 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Users, BookOpen, Target, CheckCircle, Search, AlertTriangle } from 'lucide-react';
 
-import { PACE_DEFINITION, PACE_RULES, PACE_TIER_LABEL, PRACTICE_COLUMN_DEFINITIONS } from '@dsa/shared';
+import Link from 'next/link';
+import { PACE_DEFINITION, PACE_RULES, PACE_STATUS_LABEL, PACE_TIER_LABEL, PRACTICE_COLUMN_DEFINITIONS } from '@dsa/shared';
 
-import { api, type CodingHoursOverview, type CodingHoursPace } from '@/lib/api';
+import { api, type CodingHoursOverview } from '@/lib/api';
+import { PACE_STYLES, paceTooltip } from '@/lib/pace-ui';
 import {
   Button,
   Card,
@@ -74,23 +76,6 @@ function practiceBreakdown(p: { solvedAll: number; solvedAssigned: number; ownPr
     return `Total ${p.solvedAll}: ${p.solvedAssigned} assigned, ${p.ownPractice} others.`;
   }
   return `Total ${p.solvedAll} = ${p.solvedOnDay} assigned solved on the day + ${p.solvedOtherDay} assigned solved on another day + ${p.ownPractice} others. Total \u2212 Others = ${p.solvedAssigned} assigned problems solved.`;
-}
-
-const PACE_STYLES: Record<'REVIEW' | 'HIGH', { bg: string; text: string }> = {
-  HIGH: { bg: 'bg-red-100', text: 'text-red-800' },
-  REVIEW: { bg: 'bg-amber-100', text: 'text-amber-800' },
-};
-
-/** The hover text for a flag: what was seen, the fastest examples, and that it is a prompt, not a verdict. */
-function paceTooltip(p: CodingHoursPace): string {
-  const lines = [`${PACE_TIER_LABEL[p.tier]}: unusually fast accepts (as of ${p.dayKey}).`, ...p.reasons];
-  for (const e of p.examples) {
-    lines.push(
-      `\u2022 ${e.difficulty.charAt(0)}${e.difficulty.slice(1).toLowerCase()} "${e.titleSlug}" accepted ${e.gapSeconds}s after the previous submission (${e.assigned ? 'assigned' : 'not assigned'}).`,
-    );
-  }
-  lines.push('A prompt for a conversation, not proof. It does not affect any score or band.');
-  return lines.join('\n');
 }
 
 export default function CampusAnalysisPage() {
@@ -470,6 +455,10 @@ export default function CampusAnalysisPage() {
                         Review, and also accepted the same problem within {PACE_RULES.clusterWindowSeconds / 60} minutes of {PACE_RULES.clusterSize - 1}+ classmates, at least {PACE_RULES.highMinClusters} times.
                       </p>
                       <p>
+                        Click a badge to open the student: there you see the evidence and can record <em>Reviewed</em>, <em>False positive</em> or <em>Confirmed</em>.
+                        A \u2713 means a mentor has already looked. A false positive is hidden here (it stays on the student&apos;s page).
+                      </p>
+                      <p>
                         Covers assigned and non-assigned problems over the last {PACE_RULES.windowDays} days.
                         {data.pace.asOf ? ` Latest computed for ${data.pace.asOf}.` : ' Not computed yet.'}
                         {' '}Only mentors and admins can see this column.
@@ -717,12 +706,14 @@ export default function CampusAnalysisPage() {
                               {data.pace && (
                                 <td className="border-l border-[var(--color-border)] px-2 py-2 text-center">
                                   {s.pace ? (
-                                    <span
-                                      className={`inline-block cursor-help rounded-full px-2 py-0.5 text-[10px] font-medium ${PACE_STYLES[s.pace.tier].bg} ${PACE_STYLES[s.pace.tier].text}`}
+                                    <Link
+                                      href={`/students/${s.studentId}#pace`}
+                                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium hover:opacity-80 ${PACE_STYLES[s.pace.tier].bg} ${PACE_STYLES[s.pace.tier].text}`}
                                       title={paceTooltip(s.pace)}
                                     >
                                       {PACE_TIER_LABEL[s.pace.tier]}
-                                    </span>
+                                      {s.pace.status !== 'OPEN' ? <span aria-label={PACE_STATUS_LABEL[s.pace.status]}>{'\u2713'}</span> : null}
+                                    </Link>
                                   ) : (
                                     <span className="text-xs text-[var(--color-fg-muted)]">—</span>
                                   )}

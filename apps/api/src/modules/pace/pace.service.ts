@@ -23,14 +23,19 @@
  * Recomputing never touches the review columns: a mentor's decision is theirs, not the job's.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   PACE_RULES,
+  PACE_REVIEW_CARRY_DAYS,
+  PACE_REVIEW_DECISIONS,
+  PACE_REVIEW_NOTE_MAX,
+  shouldInheritReview,
   classifyPace,
   countSharedClusters,
   measurePace,
   type DayKey,
   type PaceDifficulty,
+  type PaceReviewStatus,
   type PaceSubmission,
   type PaceTier,
 } from '@dsa/shared';
@@ -56,9 +61,13 @@ export interface PaceRecomputeSummary {
 }
 
 export interface PaceFlagView {
+  id: string;
   tier: PaceTier;
   dayKey: DayKey;
-  status: string;
+  status: PaceReviewStatus;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
   fastFirstTry: number;
   firstTryAccepts: number;
   /** 0–100, rounded, for display. */
@@ -203,12 +212,36 @@ export class PaceService {
         clusterCount,
         evidence,
       };
-      await this.prisma.paceFlag.upsert({
+      const existing = await this.prisma.paceFlag.findUnique({
         where: { studentId_dayKey: { studentId, dayKey: asOf } },
-        create: { studentId, dayKey: asOf, ...data },
-        // Measurements only. `status`, `reviewedBy*` and `reviewNote` are the mentor's.
-        update: data,
+        select: { id: true },
       });
+      if (existing) {
+        // Measurements only. `status`, `reviewedBy*` and `reviewNote` are the mentor's.
+        await this.prisma.paceFlag.update({ where: { id: existing.id }, data });
+      } else {
+        // A new day for a student a mentor has already looked at: carry the decision forward, so
+        // "false positive" does not have to be said again every morning.
+        const earlier = await this.latestDecision(studentId, asOf);
+        const inherit =
+          earlier && shouldInheritReview({ tier: earlier.tier, status: earlier.status }, verdict.tier) ? earlier : null;
+        await this.prisma.paceFlag.create({
+          data: {
+            studentId,
+            dayKey: asOf,
+            ...data,
+            ...(inherit
+              ? {
+                  status: inherit.status,
+                  reviewedById: inherit.reviewedById,
+                  reviewedByName: inherit.reviewedByName,
+                  reviewedAt: inherit.reviewedAt,
+                  reviewNote: inherit.reviewNote,
+                }
+              : {}),
+          },
+        });
+      }
     }
 
     // A student who no longer meets the rule today: drop an OPEN flag for today, but never one a
@@ -245,19 +278,7 @@ export class PaceService {
     for (const f of flags) {
       const prev = out.get(f.studentId);
       if (prev && TIER_RANK[prev.tier] > TIER_RANK[f.tier]) continue;
-      const evidence = f.evidence as { reasons?: string[]; examples?: PaceFlagView['examples'] };
-      out.set(f.studentId, {
-        tier: f.tier,
-        dayKey: f.dayKey,
-        status: f.status,
-        fastFirstTry: f.fastFirstTry,
-        firstTryAccepts: f.firstTryAccepts,
-        fastSharePct: Math.round(f.fastShare * 100),
-        burstSize: f.burstSize,
-        clusterCount: f.clusterCount,
-        reasons: evidence.reasons ?? [],
-        examples: evidence.examples ?? [],
-      });
+      out.set(f.studentId, this.toView(f));
     }
     return out;
   }
@@ -266,6 +287,74 @@ export class PaceService {
   async latestComputedDay(): Promise<DayKey | null> {
     const row = await this.prisma.paceFlag.findFirst({ orderBy: { dayKey: 'desc' }, select: { dayKey: true } });
     return row?.dayKey ?? null;
+  }
+
+  /** Every flag a student has had, newest first, whatever its status: the panel on their page. */
+  async historyFor(studentId: string, limit = 30): Promise<PaceFlagView[]> {
+    const rows = await this.prisma.paceFlag.findMany({
+      where: { studentId },
+      orderBy: { dayKey: 'desc' },
+      take: Math.min(Math.max(limit, 1), 100),
+    });
+    return rows.map((r) => this.toView(r));
+  }
+
+  /** The student a flag belongs to, so the caller can check the mentor may see them first. */
+  async studentIdOf(flagId: string): Promise<string> {
+    const row = await this.prisma.paceFlag.findUnique({ where: { id: flagId }, select: { studentId: true } });
+    if (!row) throw new NotFoundException('That flag was not found.');
+    return row.studentId;
+  }
+
+  /**
+   * Record what a mentor decided about a flag (`OPEN` reopens it).
+   *
+   * The decision also applies to the student's other still-open flags from the same stretch of
+   * activity (their 14-day windows overlap), so dismissing the latest day does not leave an older
+   * day's flag to reappear in a wider date range. It does not reach a *later, escalated* flag: a
+   * student reviewed at Review who has become High has done something the mentor never looked at.
+   */
+  async review(
+    flagId: string,
+    actor: { id: string; name: string },
+    input: { status: PaceReviewStatus; note?: string | null },
+  ): Promise<{ flag: PaceFlagView; alsoApplied: number }> {
+    if (input.status !== 'OPEN' && !PACE_REVIEW_DECISIONS.includes(input.status)) {
+      throw new BadRequestException('Not a valid decision.');
+    }
+    const note = input.note?.trim() ? input.note.trim() : null;
+    if (note && note.length > PACE_REVIEW_NOTE_MAX) {
+      throw new BadRequestException(`The note can be at most ${PACE_REVIEW_NOTE_MAX} characters.`);
+    }
+    const flag = await this.prisma.paceFlag.findUnique({ where: { id: flagId } });
+    if (!flag) throw new NotFoundException('That flag was not found.');
+
+    const decided =
+      input.status === 'OPEN'
+        ? { status: 'OPEN' as const, reviewedById: null, reviewedByName: null, reviewedAt: null, reviewNote: null }
+        : { status: input.status, reviewedById: actor.id, reviewedByName: actor.name, reviewedAt: new Date(), reviewNote: note };
+
+    const lo = this.time.addDays(flag.dayKey, -PACE_REVIEW_CARRY_DAYS);
+    const hi = this.time.addDays(flag.dayKey, PACE_REVIEW_CARRY_DAYS);
+    const [updated, alsoApplied] = await this.prisma.$transaction(async (tx) => {
+      const target = await tx.paceFlag.update({ where: { id: flag.id }, data: decided });
+      let applied = 0;
+      if (input.status !== 'OPEN') {
+        const others = await tx.paceFlag.findMany({
+          where: { studentId: flag.studentId, id: { not: flag.id }, status: 'OPEN', dayKey: { gte: lo, lte: hi } },
+          select: { id: true, dayKey: true, tier: true },
+        });
+        const ids = others
+          .filter(
+            (o) =>
+              o.dayKey < flag.dayKey || shouldInheritReview({ tier: flag.tier, status: input.status }, o.tier),
+          )
+          .map((o) => o.id);
+        if (ids.length > 0) applied = (await tx.paceFlag.updateMany({ where: { id: { in: ids } }, data: decided })).count;
+      }
+      return [target, applied] as const;
+    });
+    return { flag: this.toView(updated), alsoApplied };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -327,5 +416,41 @@ export class PaceService {
       out.set(key, set);
     }
     return out;
+  }
+
+  /** The student's most recent flag in the carry-over window that a mentor has already decided on. */
+  private latestDecision(studentId: string, asOf: DayKey) {
+    return this.prisma.paceFlag.findFirst({
+      where: {
+        studentId,
+        status: { not: 'OPEN' },
+        dayKey: { gte: this.time.addDays(asOf, -PACE_REVIEW_CARRY_DAYS), lte: this.time.addDays(asOf, -1) },
+      },
+      orderBy: { dayKey: 'desc' },
+    });
+  }
+
+  private toView(f: {
+    id: string; tier: PaceTier; dayKey: string; status: PaceReviewStatus; reviewedByName: string | null;
+    reviewedAt: Date | null; reviewNote: string | null; fastFirstTry: number; firstTryAccepts: number;
+    fastShare: number; burstSize: number; clusterCount: number; evidence: unknown;
+  }): PaceFlagView {
+    const evidence = f.evidence as { reasons?: string[]; examples?: PaceFlagView['examples'] };
+    return {
+      id: f.id,
+      tier: f.tier,
+      dayKey: f.dayKey,
+      status: f.status,
+      reviewedByName: f.reviewedByName,
+      reviewedAt: f.reviewedAt ? f.reviewedAt.toISOString() : null,
+      reviewNote: f.reviewNote,
+      fastFirstTry: f.fastFirstTry,
+      firstTryAccepts: f.firstTryAccepts,
+      fastSharePct: Math.round(f.fastShare * 100),
+      burstSize: f.burstSize,
+      clusterCount: f.clusterCount,
+      reasons: evidence.reasons ?? [],
+      examples: evidence.examples ?? [],
+    };
   }
 }

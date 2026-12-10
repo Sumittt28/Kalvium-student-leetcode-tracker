@@ -39,10 +39,15 @@ export interface CodingHoursPractice {
  * band, rate, score or streak. Absent for a read-only viewer; `null` = not flagged in this period.
  */
 export interface CodingHoursPace {
+  id: string;
   tier: 'REVIEW' | 'HIGH';
   /** The day the flag was computed for. */
   dayKey: string;
-  status: string;
+  /** What a mentor decided; `OPEN` = not looked at yet. A false positive is not sent to Campus Analysis. */
+  status: 'OPEN' | 'REVIEWED' | 'FALSE_POSITIVE' | 'CONFIRMED';
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
   fastFirstTry: number;
   firstTryAccepts: number;
   fastSharePct: number;
@@ -560,6 +565,13 @@ export const api = {
 
   codingHoursOverview: (params: { campusId: string; from?: string; to?: string }) =>
     apiFetch<CodingHoursOverview>(`/campus-analysis/coding-hours-overview${qs(params)}`),
+
+  /** A student's pace flags, newest first, including dismissed ones. Mentors and admins only. */
+  paceFlagsForStudent: (studentId: string) =>
+    apiFetch<{ flags: CodingHoursPace[] }>(`/pace-flags/students/${studentId}`),
+  /** Record a decision on a flag; `OPEN` reopens it. The decision also covers the student's other open flags from the same stretch. */
+  reviewPaceFlag: (flagId: string, body: { status: CodingHoursPace['status']; note?: string }) =>
+    apiFetch<{ flag: CodingHoursPace; alsoApplied: number }>(`/pace-flags/${flagId}/review`, { method: 'POST', body }),
 
   campusDailyReport: (params: {
     asOf: string;

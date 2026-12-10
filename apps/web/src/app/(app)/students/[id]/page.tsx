@@ -3,6 +3,7 @@
 import { use } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
+import { PaceReviewPanel } from '@/components/pace-review-panel';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import {
   BATCH_CHANGE_SOURCE_LABELS,
@@ -361,6 +362,8 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
           </TableShell>
         )}
       </Card>
+
+      <PaceReviewPanel studentId={id} />
 
       <CampusHistorySection history={data.campusHistory} currentCampusName={data.campusName} />
 

@@ -54,7 +54,7 @@ A problem whose difficulty is not known is left out and counted, never guessed.
    small cache filled from LeetCode, at most 150 problems per run (60 after a sync) so a first run on a
    large mirror stays bounded. Run the recompute a few times to fill it.
 4. Campus Analysis reads the flags for the selected dates: the highest tier, then the latest day.
-   A flag marked `FALSE_POSITIVE` is not shown.
+   A flag marked `FALSE_POSITIVE` is not shown there (it stays on the student's page).
 
 ## Data
 
@@ -64,11 +64,46 @@ A problem whose difficulty is not known is left out and counted, never guessed.
 - `problem_difficulties` (`ProblemDifficulty`): `titleSlug → difficulty` only. Deliberately not `problems`,
   so a problem a student practised alone never appears in the Question Bank or an assignment picker.
 
-## Not built yet
+## Reviewing a flag
 
-The review buttons (Reviewed / False positive / Confirmed) and the per-student evidence panel. The
-storage and the "false positive is hidden" behaviour are already in place; only the screens and the
-endpoint to record a decision are missing.
+Click a badge in Campus Analysis to open the student. The **Pace review** panel on their page lists their
+flags (newest first) with the evidence: the reasons, the three fastest accepts (problem, difficulty, seconds
+after the previous submission, assigned or not, time in IST). Record one decision, with an optional note
+(up to 500 characters):
+
+| Decision | Meaning | In Campus Analysis |
+|---|---|---|
+| **Reviewed** | Looked; nothing conclusive either way. | Badge stays, with a tick. |
+| **False positive** | Looked; this is normal for this student. | Hidden (still on the student's page). |
+| **Confirmed** | Spoke to the student; the concern is real. | Badge stays, with a tick. |
+| **Reopen** | Put it back to not reviewed. | Shown normally. |
+
+How a decision spreads:
+
+- **To the student's other open flags from the same stretch of activity** (within 13 days either side, since
+  their 14-day windows overlap), so dismissing the latest day does not leave an older one to reappear in a
+  wider date range. It never overwrites a decision already recorded on another flag, and **never reaches a
+  later flag that escalated from Review to High**: that student has done something nobody looked at.
+- **To tomorrow's flag.** Flags are recomputed daily, so a student who keeps the same pattern is flagged
+  again. A decision made in the last 13 days is carried to the new day's flag (reviewer and note included),
+  except on that Review to High escalation. Without this a false positive would have to be dismissed every
+  morning.
+- A recompute of the same day never touches a decision.
+
+Who can do what:
+
+| | Read a student's flags | Record a decision | Recompute |
+|---|---|---|---|
+| Admin | any student | yes | yes |
+| Mentor | students at their own campuses only (others: "not found") | yes, same limit | no |
+| Viewer / student | no | no | no |
+
+Mentors are otherwise view-only; deciding is a deliberate, single-route exception
+(`@AllowsReadOnlyWrite()` on `POST /pace-flags/:flagId/review`) so the people who talk to the students can
+act on what they find. Every decision is written to the audit log (`PACE_FLAG_REVIEWED`).
+
+API: `GET /api/v1/pace-flags/students/:studentId`, `POST /api/v1/pace-flags/:flagId/review`
+`{ "status": "REVIEWED" | "FALSE_POSITIVE" | "CONFIRMED" | "OPEN", "note": "..." }`.
 
 ## Limits to keep in mind
 

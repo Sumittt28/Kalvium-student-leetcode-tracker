@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  PACE_REVIEW_DECISIONS,
+  PACE_STATUS_HELP,
+  PACE_STATUS_LABEL,
   PACE_RULES,
+  shouldInheritReview,
   classifyPace,
   countSharedClusters,
   measurePace,
@@ -176,5 +180,31 @@ describe('classifyPace', () => {
     expect(r).toContain('4 Medium/Hard problems');
     expect(r).toContain('2 times');
     expect(r.toLowerCase()).not.toMatch(/cheat|copied|plagiar/);
+  });
+});
+
+describe('shouldInheritReview: a mentor\'s decision carries to tomorrow\'s flag', () => {
+  it('carries a decision forward when the tier is the same', () => {
+    for (const status of ['REVIEWED', 'FALSE_POSITIVE', 'CONFIRMED'] as const) {
+      expect(shouldInheritReview({ tier: 'REVIEW', status }, 'REVIEW')).toBe(true);
+      expect(shouldInheritReview({ tier: 'HIGH', status }, 'HIGH')).toBe(true);
+    }
+  });
+  it('does not carry anything that was never decided', () => {
+    expect(shouldInheritReview({ tier: 'REVIEW', status: 'OPEN' }, 'REVIEW')).toBe(false);
+  });
+  it('does not hide an escalation from Review to High: the classmates\' answers were never looked at', () => {
+    expect(shouldInheritReview({ tier: 'REVIEW', status: 'FALSE_POSITIVE' }, 'HIGH')).toBe(false);
+    expect(shouldInheritReview({ tier: 'REVIEW', status: 'CONFIRMED' }, 'HIGH')).toBe(false);
+  });
+  it('carries a decision made at High down to a later Review', () => {
+    expect(shouldInheritReview({ tier: 'HIGH', status: 'FALSE_POSITIVE' }, 'REVIEW')).toBe(true);
+  });
+  it('has a label and an explanation for every status, and the three decisions exclude OPEN', () => {
+    for (const s of ['OPEN', 'REVIEWED', 'FALSE_POSITIVE', 'CONFIRMED'] as const) {
+      expect(PACE_STATUS_LABEL[s]).toBeTruthy();
+      expect(PACE_STATUS_HELP[s]).toBeTruthy();
+    }
+    expect(PACE_REVIEW_DECISIONS).toEqual(['REVIEWED', 'FALSE_POSITIVE', 'CONFIRMED']);
   });
 });

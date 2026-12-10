@@ -340,3 +340,166 @@ describe('Campus Analysis shows pace to mentors and admins only', () => {
     expect(withFlags.summary).toEqual(withoutFlags.summary);
   });
 });
+
+
+// ---------------------------------------------------------------------------------------------
+// Review: the decision a mentor records, and how it carries from one day to the next
+// ---------------------------------------------------------------------------------------------
+
+describe('pace review: recording a decision', () => {
+  const actor = { id: '11111111-1111-4111-8111-111111111111', name: 'Mentor M' };
+  const D = (offset: number) => time.addDays(ASOF, offset);
+  let flagId: string;
+  const view = (key: string) => prisma.paceFlag.findMany({ where: { studentId: ids[key]! }, orderBy: { dayKey: 'asc' } });
+
+  beforeAll(async () => {
+    await makeStudent('rv');
+    await run('rv', 'rv', 8, 20, 9000); // fast burst of 8 own problems -> REVIEW on ASOF
+    await pace.recompute(ASOF);
+    flagId = (await flagFor('rv'))!.id;
+    // Other flags of the same student: an older one in the same stretch, a later escalated one, and one far away.
+    const common = { studentId: ids.rv!, firstTryAccepts: 8, fastFirstTry: 7, fastShare: 0.875, burstSize: 8, evidence: { reasons: [], examples: [] } };
+    await prisma.paceFlag.createMany({
+      data: [
+        { ...common, dayKey: D(-3), tier: 'REVIEW', clusterCount: 0 },
+        { ...common, dayKey: D(3), tier: 'HIGH', clusterCount: 3 },
+        { ...common, dayKey: D(20), tier: 'REVIEW', clusterCount: 0 },
+      ],
+    });
+  });
+
+  it('records who decided, when, and the note, and returns the flag', async () => {
+    const r = await pace.review(flagId, actor, { status: 'FALSE_POSITIVE', note: '  works in an IDE first  ' });
+    expect(r.flag).toMatchObject({ status: 'FALSE_POSITIVE', reviewedByName: 'Mentor M', reviewNote: 'works in an IDE first' });
+    expect(r.flag.reviewedAt).toBeTruthy();
+    expect(await flagFor('rv')).toMatchObject({ status: 'FALSE_POSITIVE', reviewedById: actor.id });
+  });
+
+  it('applies to the same student\'s other open flags from the same stretch of activity', async () => {
+    const rows = await view('rv');
+    expect(rows.find((r) => r.dayKey === D(-3))!.status).toBe('FALSE_POSITIVE');
+  });
+
+  it('does NOT dismiss a later flag that escalated to High: the classmates\' answers were never looked at', async () => {
+    expect((await view('rv')).find((r) => r.dayKey === D(3))!.status).toBe('OPEN');
+  });
+
+  it('leaves flags from an unrelated stretch alone', async () => {
+    expect((await view('rv')).find((r) => r.dayKey === D(20))!.status).toBe('OPEN');
+  });
+
+  it('reports how many other flags the decision also covered', async () => {
+    await prisma.paceFlag.updateMany({ where: { studentId: ids.rv! }, data: { status: 'OPEN', reviewedById: null, reviewedByName: null, reviewedAt: null, reviewNote: null } });
+    const r = await pace.review(flagId, actor, { status: 'REVIEWED' });
+    expect(r.alsoApplied).toBe(1); // D(-3) only; D(3) is an escalation and D(20) is out of range
+  });
+
+  it('reopening clears the decision, the reviewer and the note, and reopens only that flag', async () => {
+    await pace.review(flagId, actor, { status: 'CONFIRMED', note: 'spoke to them' });
+    const olderBefore = (await view('rv')).find((x) => x.dayKey === D(-3))!.status;
+    const r = await pace.review(flagId, actor, { status: 'OPEN' });
+    expect(r.flag).toMatchObject({ status: 'OPEN', reviewedByName: null, reviewedAt: null, reviewNote: null });
+    expect((await view('rv')).find((x) => x.dayKey === D(-3))!.status).toBe(olderBefore); // untouched by the reopen
+    expect(r.alsoApplied).toBe(0);
+  });
+
+  it('never overwrites a decision already recorded on another flag when it spreads', async () => {
+    // D(-3) carries REVIEWED from earlier. Deciding CONFIRMED on the main flag must not replace it.
+    await prisma.paceFlag.updateMany({ where: { studentId: ids.rv!, dayKey: D(-3) }, data: { status: 'REVIEWED', reviewedByName: 'Someone Else' } });
+    const r = await pace.review(flagId, actor, { status: 'CONFIRMED' });
+    expect(r.alsoApplied).toBe(0);
+    expect(await prisma.paceFlag.findFirst({ where: { studentId: ids.rv!, dayKey: D(-3) } })).toMatchObject({ status: 'REVIEWED', reviewedByName: 'Someone Else' });
+  });
+
+  it('refuses a decision it does not know, an over-long note, and a flag that does not exist', async () => {
+    await expect(pace.review(flagId, actor, { status: 'DELETED' as never })).rejects.toThrow(/valid decision/);
+    await expect(pace.review(flagId, actor, { status: 'REVIEWED', note: 'x'.repeat(501) })).rejects.toThrow(/500/);
+    await expect(pace.review('00000000-0000-4000-8000-000000000000', actor, { status: 'REVIEWED' })).rejects.toThrow(/not found/);
+  });
+
+  it('treats a blank note as no note', async () => {
+    const r = await pace.review(flagId, actor, { status: 'REVIEWED', note: '   ' });
+    expect(r.flag.reviewNote).toBeNull();
+  });
+
+  it('shows a student their whole history, including dismissed flags, newest first', async () => {
+    await pace.review(flagId, actor, { status: 'FALSE_POSITIVE' });
+    const h = await pace.historyFor(ids.rv!);
+    expect(h.map((x) => x.dayKey)).toEqual([...h.map((x) => x.dayKey)].sort().reverse());
+    expect(h.some((x) => x.status === 'FALSE_POSITIVE')).toBe(true);
+  });
+
+  it('hides a false positive from Campus Analysis but shows a Confirmed or Reviewed one, with who and why', async () => {
+    await pace.review(flagId, actor, { status: 'FALSE_POSITIVE' });
+    // D(-3) was covered by the decision above; the only open flags left for this student are the later ones.
+    const hidden = await pace.flagsFor([ids.rv!], ASOF, ASOF);
+    expect(hidden.has(ids.rv!)).toBe(false);
+    await pace.review(flagId, actor, { status: 'CONFIRMED', note: 'spoke to them' });
+    const shown = (await pace.flagsFor([ids.rv!], ASOF, ASOF)).get(ids.rv!)!;
+    expect(shown).toMatchObject({ status: 'CONFIRMED', reviewedByName: 'Mentor M', reviewNote: 'spoke to them' });
+  });
+});
+
+describe('pace review: a decision carries to the next day\'s flag', () => {
+  const NEXT = '2099-08-06';
+  const actor = { id: '22222222-2222-4222-8222-222222222222', name: 'Mentor N' };
+  const base = (studentId: string, dayKey: string, tier: 'REVIEW' | 'HIGH', status: 'OPEN' | 'CONFIRMED' | 'FALSE_POSITIVE') => ({
+    studentId, dayKey, tier, status, firstTryAccepts: 8, fastFirstTry: 7, fastShare: 0.875, burstSize: 8,
+    clusterCount: tier === 'HIGH' ? 3 : 0, evidence: { reasons: [], examples: [] },
+    ...(status === 'OPEN' ? {} : { reviewedById: actor.id, reviewedByName: actor.name, reviewedAt: new Date(), reviewNote: 'looked into it' }),
+  });
+  const next = (key: string) => prisma.paceFlag.findUnique({ where: { studentId_dayKey: { studentId: ids[key]!, dayKey: NEXT } } });
+
+  beforeAll(async () => {
+    // three students with the REVIEW pattern; one earlier decision each, at different distances
+    for (const k of ['carry', 'edge', 'stale', 'open']) { await makeStudent(k); await run(k, k, 8, 20, 11000); }
+    // three students with the HIGH pattern, the same 8 problems minutes apart
+    const shared = Array.from({ length: 8 }, (_, i) => slug(`esc-${i}`));
+    await assign(shared, '2099-08-02');
+    for (const [k, off] of [['esc1', 0], ['esc2', 30], ['esc3', 60]] as const) {
+      await makeStudent(k);
+      for (let i = 0; i < 8; i += 1) await submit(k, shared[i]!, clock(13000 + off + i * 20));
+    }
+    await prisma.paceFlag.createMany({
+      data: [
+        base(ids.carry!, time.addDays(NEXT, -1), 'REVIEW', 'FALSE_POSITIVE'),   // yesterday, decided
+        base(ids.edge!, time.addDays(NEXT, -13), 'REVIEW', 'CONFIRMED'),         // the oldest day still carried
+        base(ids.stale!, time.addDays(NEXT, -14), 'REVIEW', 'CONFIRMED'),        // one day too old
+        base(ids.open!, time.addDays(NEXT, -1), 'REVIEW', 'OPEN'),               // yesterday, never looked at
+        base(ids.esc1!, time.addDays(NEXT, -1), 'REVIEW', 'CONFIRMED'),          // was Review, is now High
+        base(ids.esc2!, time.addDays(NEXT, -1), 'HIGH', 'FALSE_POSITIVE'),       // was High, still High
+      ],
+    });
+    await pace.recompute(NEXT);
+  });
+
+  it('carries yesterday\'s decision, its reviewer and its note to the new day', async () => {
+    expect(await next('carry')).toMatchObject({ tier: 'REVIEW', status: 'FALSE_POSITIVE', reviewedByName: 'Mentor N', reviewNote: 'looked into it' });
+  });
+
+  it('carries a decision as far back as the window the flag is computed over (13 days)', async () => {
+    expect((await next('edge'))!.status).toBe('CONFIRMED');
+  });
+
+  it('does not carry a decision made before that window', async () => {
+    expect((await next('stale'))!.status).toBe('OPEN');
+  });
+
+  it('carries nothing when nobody had decided anything', async () => {
+    expect((await next('open'))!.status).toBe('OPEN');
+  });
+
+  it('starts an escalation from Review to High OPEN: it is something the mentor has not seen', async () => {
+    const f = await next('esc1');
+    expect(f).toMatchObject({ tier: 'HIGH', status: 'OPEN', reviewedByName: null });
+  });
+
+  it('does carry a decision on a flag that was already High', async () => {
+    expect(await next('esc2')).toMatchObject({ tier: 'HIGH', status: 'FALSE_POSITIVE' });
+  });
+
+  it('is safe to recompute the same day again: the carried decision stays', async () => {
+    await pace.recompute(NEXT);
+    expect((await next('carry'))!.status).toBe('FALSE_POSITIVE');
+  });
+});
