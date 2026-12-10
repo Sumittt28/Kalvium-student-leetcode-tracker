@@ -12,6 +12,7 @@ import { CampusDailyReportService } from './campus-daily-report.service';
 import { BatchesModule } from '../batches/batches.module';
 import { CampusesModule } from '../campuses/campuses.module';
 import { CampusesService } from '../campuses/campuses.service';
+import { PaceModule } from '../pace/pace.module';
 
 @ApiTags('Analytics')
 @ApiBearerAuth()
@@ -60,7 +61,7 @@ export class AnalyticsController {
 }
 
 @Module({
-  imports: [BatchesModule, CampusesModule],
+  imports: [BatchesModule, CampusesModule, PaceModule],
   controllers: [AnalyticsController, CampusAnalysisController, CampusDailyReportController, CampusAttemptsController],
   providers: [AnalyticsService, CampusAnalysisService, CampusDailyReportService, CampusAttemptsService],
   exports: [AnalyticsService, CampusAnalysisService, CampusAttemptsService],

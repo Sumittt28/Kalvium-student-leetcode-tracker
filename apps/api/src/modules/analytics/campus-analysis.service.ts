@@ -48,6 +48,7 @@ import {
 
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
+import { PaceService, type PaceFlagView } from '../pace/pace.service';
 import { MentorScopeService, type CampusScope } from '../campuses/mentor-scope.service';
 import { CampusesService } from '../campuses/campuses.service';
 import type { RequestUser } from '../../common/decorators';
@@ -118,6 +119,7 @@ export class CampusAnalysisService {
     private readonly time: ProgramTimeService,
     private readonly mentorScope: MentorScopeService,
     private readonly campuses: CampusesService,
+    private readonly pace: PaceService,
   ) {}
 
   /**
@@ -1048,6 +1050,21 @@ export class CampusAnalysisService {
     // error the new columns are simply absent and every other figure is untouched.
     const practice = await this.loadSelfPractice(studentIds, range.from, range.to);
 
+    // --- Pace review (informational): "unusually fast accepts", for mentors and admins only ---
+    // Read-only users never receive it, and like the practice columns it is isolated: if it fails
+    // the field is simply absent and every other figure on the screen is untouched.
+    let paceFlags: Map<string, PaceFlagView> | null = null;
+    let paceAsOf: string | null = null;
+    if (user.role === 'ADMIN' || user.role === 'MENTOR') {
+      try {
+        paceFlags = await this.pace.flagsFor(studentIds, range.from, range.to);
+        paceAsOf = await this.pace.latestComputedDay();
+      } catch (error) {
+        paceFlags = null;
+        this.logger.warn(`Pace flags unavailable for Campus Analysis: ${(error as Error).message}`);
+      }
+    }
+
     // --- Banner 3: Student-wise data (build first, aggregate up) ---
     const pct = (num: number, den: number): number | null => den > 0 ? Math.round((num / den) * 1000) / 10 : null;
 
@@ -1136,6 +1153,8 @@ export class CampusAnalysisService {
         // Null when we cannot read this student's LeetCode (no handle, private, never synced):
         // "0" there would wrongly say "did nothing", when the truth is "we cannot see".
         practice: dataAvailable ? (practice?.byStudent.get(s.id) ?? null) : null,
+        // Mentors and admins only (`undefined` is dropped from the JSON). `null` = not flagged in this period.
+        pace: paceFlags ? (paceFlags.get(s.id) ?? null) : undefined,
       };
     });
 
@@ -1192,6 +1211,7 @@ export class CampusAnalysisService {
       students: studentRows,
       bandDefinitions: CODING_HOURS_BAND_DEFINITIONS,
       practice: practice?.meta ?? null,
+      pace: paceFlags ? { asOf: paceAsOf } : undefined,
     };
   }
 

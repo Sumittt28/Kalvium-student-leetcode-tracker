@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertQuestionTotalsReconcile } from '@dsa/shared';
 
 import { CampusAnalysisService } from './campus-analysis.service';
+import { PaceService } from '../pace/pace.service';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { CampusesService } from '../campuses/campuses.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
@@ -49,6 +50,7 @@ const service = new CampusAnalysisService(
   time,
   mentorScope,
   new CampusesService(prisma as never, time, cache, mentorScope),
+  new PaceService(prisma as never, time, {} as never),
 );
 
 const admin = { id: '', email: 'a@x.invalid', name: 'A', role: 'ADMIN', studentId: null } as RequestUser;

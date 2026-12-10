@@ -10,6 +10,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { BaselineTestsModule } from '../baseline-tests/baseline-tests.module';
 import { StudentsModule } from '../students/students.module';
 import { CampusesModule } from '../campuses/campuses.module';
+import { PaceModule } from '../pace/pace.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
 import { CronTasksService } from './cron-tasks.service';
 import { IntegrityService } from './integrity.service';
@@ -39,6 +40,8 @@ import { InternalController } from './internal.controller';
     CampusesModule,
     // Read-only: the Attempts Analysis cross-check runs the real service.
     AnalyticsModule,
+    // The nightly pace flags run from here, and after each sync.
+    PaceModule,
   ],
   controllers: [InternalController],
   providers: [CronTasksService, IntegrityService, AttemptsCheckService],

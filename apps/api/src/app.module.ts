@@ -30,6 +30,7 @@ import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { QuestionBankModule } from './modules/question-bank/question-bank.module';
 import { CohortRecordingsModule } from './modules/cohort-recordings/cohort-recordings.module';
 import { QuestionEmailsModule } from './modules/question-emails/question-emails.module';
+import { PaceModule } from './modules/pace/pace.module';
 import { ScoringModule } from './modules/scoring/scoring.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -91,6 +92,7 @@ class CoreModule {}
     QuestionBankModule,
     CohortRecordingsModule,
     QuestionEmailsModule,
+    PaceModule,
     BaselineTestsModule,
     ScoringModule,
     SyncModule,

@@ -23,6 +23,7 @@ import { assertQuestionTotalsReconcile } from '@dsa/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CampusAnalysisService } from './campus-analysis.service';
+import { PaceService } from '../pace/pace.service';
 import { CampusAttemptsService } from './campus-attempts.service';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { CampusesService } from '../campuses/campuses.service';
@@ -37,7 +38,7 @@ const time = new ProgramTimeService({ program: { timezone: 'Asia/Kolkata' } } as
 const mentorScope = new MentorScopeService(prisma as never);
 const cache = { remember: (_key: string, _ttl: number, fn: () => unknown) => fn() } as never;
 const campusesService = new CampusesService(prisma as never, time, cache, mentorScope);
-const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campusesService);
+const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campusesService, new PaceService(prisma as never, time, {} as never));
 const service = new CampusAttemptsService(prisma as never, time, campusAnalysis);
 
 const admin: RequestUser = { id: '', email: 'a@x.invalid', name: 'Admin', role: 'ADMIN', studentId: null } as RequestUser;

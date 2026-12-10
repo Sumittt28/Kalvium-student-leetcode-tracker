@@ -24,6 +24,7 @@ import { BatchesService } from '../batches/batches.service';
 import { CampusesService } from '../campuses/campuses.service';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { CampusAnalysisService } from '../analytics/campus-analysis.service';
+import { PaceService } from '../pace/pace.service';
 import { CampusAttemptsService } from '../analytics/campus-attempts.service';
 import { AttemptsCheckService } from '../internal/attempts-check.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
@@ -53,7 +54,7 @@ const rollup = new RollupService(
   prisma as never, noCache, time, scoringConfig, metrics, batches, campuses,
   new EnrolmentService(prisma as never, time),
 );
-const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campuses);
+const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campuses, new PaceService(prisma as never, time, {} as never));
 const attempts = new CampusAttemptsService(prisma as never, time, campusAnalysis);
 const attemptsCheck = new AttemptsCheckService(prisma as never, campusAnalysis, attempts);
 

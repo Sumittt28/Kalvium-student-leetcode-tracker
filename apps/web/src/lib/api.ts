@@ -34,6 +34,23 @@ export interface CodingHoursPractice {
   solvedOnDay?: number;
   solvedOtherDay?: number;
 }
+/**
+ * "Unusually fast accepts", for mentors and admins to review. Informational only: never part of a
+ * band, rate, score or streak. Absent for a read-only viewer; `null` = not flagged in this period.
+ */
+export interface CodingHoursPace {
+  tier: 'REVIEW' | 'HIGH';
+  /** The day the flag was computed for. */
+  dayKey: string;
+  status: string;
+  fastFirstTry: number;
+  firstTryAccepts: number;
+  fastSharePct: number;
+  burstSize: number;
+  clusterCount: number;
+  reasons: string[];
+  examples: { titleSlug: string; difficulty: 'EASY' | 'MEDIUM' | 'HARD'; gapSeconds: number; at: string; assigned: boolean }[];
+}
 interface CodingHoursStudent {
   studentId: string;
   name: string;
@@ -52,6 +69,8 @@ interface CodingHoursStudent {
   bandReason: string;
   /** Absent from older API responses; null when the student's LeetCode data can't be read. */
   practice?: CodingHoursPractice | null;
+  /** Mentors and admins only. Absent from older API responses and for read-only viewers. */
+  pace?: CodingHoursPace | null;
 }
 interface CodingHoursDailyRow {
   date: string;
@@ -112,6 +131,8 @@ export interface CodingHoursOverview {
   bandDefinitions: { band: string; rule: string; description: string }[];
   /** The window the practice columns cover. Absent or null: do not render the columns. */
   practice?: { from: string; to: string; weekEnd: string; dataAsOf: string | null } | null;
+  /** Present only when the viewer may see pace flags; `asOf` is the latest day they were computed for. */
+  pace?: { asOf: string | null };
 }
 
 import type {

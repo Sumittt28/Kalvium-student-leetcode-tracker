@@ -660,6 +660,7 @@ model Student {
   notifications        NotificationLog[]
   blockers             Blocker[]
   batchHistory         StudentBatchHistory[]
+  paceFlags            PaceFlag[]
   /// The student's own login, if one has been provisioned (§ student portal). Optional —
   /// a student can exist on the roster for a long time before anyone provisions their
   /// portal access, exactly like `leetcodeUsername`.
@@ -1567,6 +1568,71 @@ model QuestionEmailLog {
   @@unique([dayKey, groupKey, batchKey])
   @@index([dayKey])
   @@map("question_email_log")
+}
+
+// ---------------------------------------------------------------------------
+// Pace review (mentor-facing "unusually fast accepts" flags)
+// ---------------------------------------------------------------------------
+
+enum PaceTier {
+  REVIEW
+  HIGH
+}
+
+enum PaceReviewStatus {
+  OPEN
+  REVIEWED
+  FALSE_POSITIVE
+  CONFIRMED
+}
+
+/// "This student's accepts were unusually fast: worth a conversation." One row per student per day
+/// it was computed for (the activity window ends on `dayKey`); only students who meet the rule get
+/// a row, so the table is small. **Informational only**: nothing here feeds a score, band, rate,
+/// streak or leaderboard, and students never see it. The rule lives in packages/shared pace.ts.
+///
+/// The review columns belong to the mentor, not the computation: a recompute refreshes the
+/// measurements and never touches `status`, `reviewedBy*` or `reviewNote`.
+model PaceFlag {
+  id        String   @id @default(uuid()) @db.Uuid
+  studentId String   @db.Uuid
+  dayKey    String
+  tier      PaceTier
+
+  firstTryAccepts Int
+  fastFirstTry    Int
+  fastShare       Float
+  burstSize       Int
+  clusterCount    Int
+  /// The reasons and the fastest examples, exactly as a mentor reads them.
+  evidence        Json
+
+  status         PaceReviewStatus @default(OPEN)
+  reviewedById   String?          @db.Uuid
+  reviewedByName String?
+  reviewedAt     DateTime?
+  reviewNote     String?
+
+  computedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, dayKey])
+  @@index([dayKey])
+  @@map("pace_flags")
+}
+
+/// Difficulty of problems that are not in any assignment. `Problem` rows only exist for assigned
+/// problems, so the pace rule would otherwise be blind to a student's own practice. Kept apart from
+/// `Problem` on purpose: it holds nothing but a difficulty, so a self-practised problem never shows
+/// up in the Question Bank or an assignment picker.
+model ProblemDifficulty {
+  titleSlug  String     @id
+  difficulty Difficulty
+  checkedAt  DateTime   @default(now())
+
+  @@map("problem_difficulties")
 }
 
 /// Free-form application settings (program timezone, sync schedule, feature flags).

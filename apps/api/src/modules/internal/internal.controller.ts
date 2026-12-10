@@ -246,6 +246,20 @@ export class InternalController {
    *
    * Recomputes only. It calls no provider, writes no submission and deletes nothing.
    */
+  /**
+   * Recompute the pace flags ("unusually fast accepts", informational) for a day, default today.
+   * Behind the cron secret like the rest; also run automatically after a sync that brought in new
+   * submissions. Idempotent, and it never touches a mentor's review of a flag.
+   */
+  @Post('pace-flags')
+  @HttpCode(200)
+  async paceFlags(@Body() body: { day?: string; maxLookups?: number }) {
+    if (body?.day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(body.day)) throw new BadRequestException('day must be YYYY-MM-DD.');
+    const summary = await this.tasks.runPaceFlags({ day: body?.day, maxLookups: body?.maxLookups });
+    if (!summary) throw new ServiceUnavailableException('Pace flags could not be computed; see the server log.');
+    return { ok: true, ...summary };
+  }
+
   @Post('recompute-stale')
   @HttpCode(200)
   async recomputeStale(@Body() body: { maxDays?: number }) {

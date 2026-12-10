@@ -18,6 +18,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CampusAnalysisService } from './campus-analysis.service';
+import { PaceService } from '../pace/pace.service';
 import { CampusDailyReportService } from './campus-daily-report.service';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { CampusesService } from '../campuses/campuses.service';
@@ -32,7 +33,7 @@ const time = new ProgramTimeService({ program: { timezone: 'Asia/Kolkata' } } as
 const mentorScope = new MentorScopeService(prisma as never);
 const cache = { remember: (_key: string, _ttl: number, fn: () => unknown) => fn() } as never;
 const campusesService = new CampusesService(prisma as never, time, cache, mentorScope);
-const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campusesService);
+const campusAnalysis = new CampusAnalysisService(prisma as never, time, mentorScope, campusesService, new PaceService(prisma as never, time, {} as never));
 const report = new CampusDailyReportService(prisma as never, campusAnalysis);
 
 const admin: RequestUser = { id: '', email: 'a@x.invalid', name: 'Admin', role: 'ADMIN', studentId: null } as RequestUser;

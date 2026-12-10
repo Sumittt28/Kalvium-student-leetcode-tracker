@@ -22,9 +22,9 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Users, BookOpen, Target, CheckCircle, Search, AlertTriangle } from 'lucide-react';
 
-import { PRACTICE_COLUMN_DEFINITIONS } from '@dsa/shared';
+import { PACE_DEFINITION, PACE_RULES, PACE_TIER_LABEL, PRACTICE_COLUMN_DEFINITIONS } from '@dsa/shared';
 
-import { api, type CodingHoursOverview } from '@/lib/api';
+import { api, type CodingHoursOverview, type CodingHoursPace } from '@/lib/api';
 import {
   Button,
   Card,
@@ -76,12 +76,30 @@ function practiceBreakdown(p: { solvedAll: number; solvedAssigned: number; ownPr
   return `Total ${p.solvedAll} = ${p.solvedOnDay} assigned solved on the day + ${p.solvedOtherDay} assigned solved on another day + ${p.ownPractice} others. Total \u2212 Others = ${p.solvedAssigned} assigned problems solved.`;
 }
 
+const PACE_STYLES: Record<'REVIEW' | 'HIGH', { bg: string; text: string }> = {
+  HIGH: { bg: 'bg-red-100', text: 'text-red-800' },
+  REVIEW: { bg: 'bg-amber-100', text: 'text-amber-800' },
+};
+
+/** The hover text for a flag: what was seen, the fastest examples, and that it is a prompt, not a verdict. */
+function paceTooltip(p: CodingHoursPace): string {
+  const lines = [`${PACE_TIER_LABEL[p.tier]}: unusually fast accepts (as of ${p.dayKey}).`, ...p.reasons];
+  for (const e of p.examples) {
+    lines.push(
+      `\u2022 ${e.difficulty.charAt(0)}${e.difficulty.slice(1).toLowerCase()} "${e.titleSlug}" accepted ${e.gapSeconds}s after the previous submission (${e.assigned ? 'assigned' : 'not assigned'}).`,
+    );
+  }
+  lines.push('A prompt for a conversation, not proof. It does not affect any score or band.');
+  return lines.join('\n');
+}
+
 export default function CampusAnalysisPage() {
   const [campusId, setCampusId] = useState('');
   const [startDate, setStartDate] = useState('2026-10-13');
   const [endDate, setEndDate] = useState('2026-10-17');
   const [studentSearch, setStudentSearch] = useState('');
   const [bandFilter, setBandFilter] = useState('ALL');
+  const [paceFilter, setPaceFilter] = useState<'ALL' | 'REVIEW' | 'HIGH'>('ALL');
 
   // Validation
   const dateError = startDate && endDate && startDate > endDate
@@ -123,13 +141,14 @@ export default function CampusAnalysisPage() {
     if (!data) return [];
     return data.students.filter((s) => {
       if (bandFilter !== 'ALL' && s.band !== bandFilter) return false;
+      if (paceFilter !== 'ALL' && s.pace?.tier !== paceFilter) return false;
       if (studentSearch) {
         const q = studentSearch.toLowerCase();
         if (!s.name.toLowerCase().includes(q) && !s.email.toLowerCase().includes(q)) return false;
       }
       return true;
     });
-  }, [data, bandFilter, studentSearch]);
+  }, [data, bandFilter, paceFilter, studentSearch]);
 
   // Band summary counts
   const bandCounts = useMemo(() => {
@@ -138,6 +157,13 @@ export default function CampusAnalysisPage() {
     for (const s of data.students) {
       counts[s.band] = (counts[s.band] ?? 0) + 1;
     }
+    return counts;
+  }, [data]);
+
+  // Pace flag counts (mentors and admins only; empty when the API does not send them)
+  const paceCounts = useMemo(() => {
+    const counts = { REVIEW: 0, HIGH: 0 };
+    for (const s of data?.students ?? []) if (s.pace) counts[s.pace.tier] += 1;
     return counts;
   }, [data]);
 
@@ -403,15 +429,54 @@ export default function CampusAnalysisPage() {
                       </button>
                     );
                   })}
-                  {bandFilter !== 'ALL' && (
+                  {data.pace && (['HIGH', 'REVIEW'] as const).map((tier) => (
                     <button
-                      onClick={() => setBandFilter('ALL')}
+                      key={tier}
+                      onClick={() => setPaceFilter(paceFilter === tier ? 'ALL' : tier)}
+                      title={PACE_DEFINITION}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset ring-current/20 transition-opacity ${PACE_STYLES[tier].bg} ${PACE_STYLES[tier].text} ${
+                        paceFilter !== 'ALL' && paceFilter !== tier ? 'opacity-40' : ''
+                      }`}
+                    >
+                      Pace: {PACE_TIER_LABEL[tier]} <span className="font-bold">{paceCounts[tier]}</span>
+                    </button>
+                  ))}
+                  {(bandFilter !== 'ALL' || paceFilter !== 'ALL') && (
+                    <button
+                      onClick={() => { setBandFilter('ALL'); setPaceFilter('ALL'); }}
                       className="text-xs text-[var(--color-fg-muted)] underline"
                     >
                       Clear filter
                     </button>
                   )}
                 </div>
+
+                {/* Pace legend — what the flag is, and is not */}
+                {data.pace && (
+                  <details className="mb-4 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2">
+                    <summary className="cursor-pointer text-xs font-medium text-[var(--color-fg-muted)]">
+                      What does the Pace flag mean?
+                    </summary>
+                    <div className="mt-3 space-y-2 text-xs text-[var(--color-fg-muted)]">
+                      <p>{PACE_DEFINITION}</p>
+                      <p>
+                        <span className={`mr-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${PACE_STYLES.REVIEW.bg} ${PACE_STYLES.REVIEW.text}`}>Review</span>
+                        At least {Math.round(PACE_RULES.reviewFastShare * 100)}% of a student&apos;s first-try accepts (minimum {PACE_RULES.minFirstTryAccepts}) came faster than
+                        {' '}{PACE_RULES.fastGapSeconds.EASY}s Easy / {PACE_RULES.fastGapSeconds.MEDIUM}s Medium / {PACE_RULES.fastGapSeconds.HARD}s Hard after the previous submission,
+                        {' '}and {PACE_RULES.burstCount}+ Medium/Hard problems were accepted within {PACE_RULES.burstWindowSeconds / 60} minutes.
+                      </p>
+                      <p>
+                        <span className={`mr-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${PACE_STYLES.HIGH.bg} ${PACE_STYLES.HIGH.text}`}>High</span>
+                        Review, and also accepted the same problem within {PACE_RULES.clusterWindowSeconds / 60} minutes of {PACE_RULES.clusterSize - 1}+ classmates, at least {PACE_RULES.highMinClusters} times.
+                      </p>
+                      <p>
+                        Covers assigned and non-assigned problems over the last {PACE_RULES.windowDays} days.
+                        {data.pace.asOf ? ` Latest computed for ${data.pace.asOf}.` : ' Not computed yet.'}
+                        {' '}Only mentors and admins can see this column.
+                      </p>
+                    </div>
+                  </details>
+                )}
 
                 {/* Band legend — what each band means */}
                 <details className="mb-4 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-3 py-2">
@@ -513,6 +578,15 @@ export default function CampusAnalysisPage() {
                               title={`Solved in the selected dates: ${data.practice.from} to ${data.practice.to}, the same dates as the Weekly columns. Total = different problems solved. Total = Solved (on the day) + Other day + Others. Total \u2212 Others = assigned problems solved on any day.`}
                             >
                               Solved (selected dates)
+                            </th>
+                          )}
+                          {data.pace && (
+                            <th
+                              className="whitespace-nowrap border-b border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-1.5 text-center text-xs font-semibold"
+                              rowSpan={2}
+                              title={PACE_DEFINITION}
+                            >
+                              Pace
                             </th>
                           )}
                           <th
@@ -638,6 +712,21 @@ export default function CampusAnalysisPage() {
                                     {s.practice ? s.practice.ownPractice : <span className="text-[var(--color-fg-muted)]">—</span>}
                                   </td>
                                 </>
+                              )}
+                              {/* Pace flag: mentors and admins only, absent when the API does not send it */}
+                              {data.pace && (
+                                <td className="border-l border-[var(--color-border)] px-2 py-2 text-center">
+                                  {s.pace ? (
+                                    <span
+                                      className={`inline-block cursor-help rounded-full px-2 py-0.5 text-[10px] font-medium ${PACE_STYLES[s.pace.tier].bg} ${PACE_STYLES[s.pace.tier].text}`}
+                                      title={paceTooltip(s.pace)}
+                                    >
+                                      {PACE_TIER_LABEL[s.pace.tier]}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-[var(--color-fg-muted)]">—</span>
+                                  )}
+                                </td>
                               )}
                               {/* Sticky band column */}
                               <td className="sticky right-0 z-20 w-[160px] min-w-[160px] max-w-[160px] border-l border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2 py-2 group-hover:bg-[var(--color-surface-sunken)]">

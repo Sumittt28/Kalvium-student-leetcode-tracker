@@ -19,6 +19,7 @@ import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CampusAnalysisService } from './campus-analysis.service';
+import { PaceService } from '../pace/pace.service';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { CampusesService } from '../campuses/campuses.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
@@ -39,7 +40,7 @@ const time = new ProgramTimeService({ program: { timezone: 'Asia/Kolkata' } } as
 const scope = new MentorScopeService(prisma as never);
 const cache = { remember: (_k: string, _t: number, fn: () => unknown) => fn() } as never;
 const campuses = new CampusesService(prisma as never, time, cache, scope);
-const service = new CampusAnalysisService(prisma as never, time, scope, campuses);
+const service = new CampusAnalysisService(prisma as never, time, scope, campuses, new PaceService(prisma as never, time, {} as never));
 const admin = { id: '', email: 'a@x.invalid', name: 'Admin', role: 'ADMIN', studentId: null } as RequestUser;
 
 let campusId: string;

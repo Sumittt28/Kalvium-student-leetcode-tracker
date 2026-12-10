@@ -50,6 +50,7 @@ function makeTasks(options: {
     emailReports as never,
     { dispatch: vi.fn(async () => undefined) } as never,
     batches as never,
+    {} as never, // pace
     config as never,
   );
 

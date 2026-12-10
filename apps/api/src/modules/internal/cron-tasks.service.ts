@@ -10,6 +10,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { DayKey, EmailReportRecord, SyncJobSummary } from '@dsa/shared';
 
 import { CONFIG_TOKEN, type AppConfig } from '../../config/configuration';
+import { PaceService, type PaceRecomputeSummary } from '../pace/pace.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
@@ -66,6 +67,9 @@ const SUPERSEDED_DAYS_PER_NIGHT = 7;
  */
 const SUPERSEDED_DAYS_PER_BATCH = 10;
 
+/** Difficulty lookups allowed on the back of a sync, so it never slows the sync noticeably. */
+const PACE_LOOKUPS_AFTER_SYNC = 60;
+
 @Injectable()
 export class CronTasksService {
   private readonly logger = new Logger(CronTasksService.name);
@@ -79,6 +83,7 @@ export class CronTasksService {
     private readonly emailReports: EmailReportsService,
     private readonly notifications: NotificationsService,
     private readonly batches: BatchesService,
+    private readonly pace: PaceService,
     @Inject(CONFIG_TOKEN) private readonly config: AppConfig,
   ) {}
 
@@ -99,7 +104,23 @@ export class CronTasksService {
       `Sync ${result.status}: ${result.succeededStudents}/${result.totalStudents} ok, ` +
         `${result.newSubmissions} new submissions`,
     );
+    // Fresh submissions are what the pace flags are made of, so refresh them now. Best effort: the
+    // flags are informational, and a failure here must never turn a good sync into a failed one.
+    if (result.newSubmissions > 0) await this.runPaceFlags({ maxLookups: PACE_LOOKUPS_AFTER_SYNC });
     return result;
+  }
+
+  /**
+   * Recompute the pace flags for today. Never throws: returns `null` and logs on failure, because
+   * the flags are informational and the job that called this has its own work to protect.
+   */
+  async runPaceFlags(options: { maxLookups?: number; day?: DayKey } = {}): Promise<PaceRecomputeSummary | null> {
+    try {
+      return await this.pace.recompute(options.day, { maxLookups: options.maxLookups });
+    } catch (error) {
+      this.logger.warn(`Pace flags not refreshed: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   /**
