@@ -1,22 +1,37 @@
 name: Scheduled LeetCode Sync
 
-# Replaces the platform cron job. Triggers an incremental submission sync by calling the
-# backend's internal endpoint with the shared CRON_SECRET.
+# Asks the backend to sync IF the data is getting old, every ~10 minutes.
 #
-# LeetCode's public submission list returns only the 20 most recent entries, so a
-# once-a-day sync can permanently miss submissions from very active students. This runs
-# every 3 hours for that reason, and additionally every hour through the Coding-Hours
-# day (03:30-13:30 UTC = 09:00-19:00 IST). A 3-hour gap still overflowed the window on
-# busy days: against LeetCode's own per-day calendar, SRM students lost 12 submissions on
-# 5 student-days in Aug-Sep 2026, four of them with exactly 20 rows mirrored — the
-# signature of more than 20 submissions between two syncs. Cron here is UTC.
+# This is one of several triggers, all of which call the same "tick" endpoint (POST /internal/sync/tick):
+#   * this workflow,
+#   * an optional free external scheduler (see docs/SYNC.md: cron-job.org, the most reliable),
+#   * the tool itself, which syncs when someone has it open and the data is over 15 minutes old.
+# The server decides. It starts a sync only if the last full sync is older than `maxAgeMinutes` (8 by
+# default) and none is running, so any number of triggers firing at once still gives one sync, and a
+# tick that arrives too soon does nothing. That is also why the call returns immediately: the runner
+# no longer sits waiting 3-7 minutes for a sync to finish.
+#
+# WHY THE SCHEDULE LOOKS LIKE THIS. GitHub treats `schedule` as best effort. The old schedule asked
+# for ~19 runs a day (every 3 hours, plus hourly through the day); GitHub actually started 2-5 a day,
+# with a median gap of 4.6 hours and a longest silence of 24.9 hours (13 Oct - 11 Dec 2026, 300 runs, all
+# of which succeeded: the runs were not failing, they were simply never started). GitHub documents that
+# scheduled runs are delayed or dropped under load, most of all at the top of the hour. So this uses
+# odd minutes, and many chances, instead of one run on the hour. It improves the odds; it cannot make the
+# schedule reliable. That is what the other triggers are for.
+#
+# LeetCode's public submission list returns only the 20 most recent entries per student, so submissions
+# can be missed if a very active student submits more than 20 between two syncs. Cron here is UTC.
 on:
   schedule:
-    - cron: '0 */3 * * *'
-    - cron: '30 3-13 * * *'
-  workflow_dispatch: {} # allow manual runs from the Actions tab
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+    inputs:
+      maxAgeMinutes:
+        description: 'Sync only if the last full sync is older than this many minutes (0 = sync now)'
+        required: false
+        default: '8'
 
-# Never let two syncs overlap: a slow run must not be lapped by the next schedule.
+# One tick at a time. A tick is quick, so a queued one is never worth keeping.
 concurrency:
   group: scheduled-sync
   cancel-in-progress: false
@@ -25,10 +40,10 @@ permissions:
   contents: read
 
 jobs:
-  sync:
-    name: Trigger incremental sync
+  tick:
+    name: Ask for a sync if one is due
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - name: Validate required secrets
         env:
@@ -42,36 +57,48 @@ jobs:
           [ "$missing" -eq 1 ] && exit 1
           echo "Secrets present."
 
-      - name: POST /internal/sync (with retries)
+      - name: POST /internal/sync/tick (with retries for a cold start)
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAX_AGE_MINUTES: ${{ github.event.inputs.maxAgeMinutes || '8' }}
         run: |
           set -euo pipefail
-          # Strip any trailing slash so we build a clean URL.
           base="${BACKEND_URL%/}"
-          url="${base}/api/v1/internal/sync"
-          echo "Calling ${url}"
+          url="${base}/api/v1/internal/sync/tick"
+          echo "Calling ${url} (maxAgeMinutes=${MAX_AGE_MINUTES})"
+
+          # "0" is a real request ("sync now"); anything that is not a number falls back to the default.
+          case "$MAX_AGE_MINUTES" in ''|*[!0-9]*) MAX_AGE_MINUTES=8 ;; esac
+          body="{\"maxAgeMinutes\":${MAX_AGE_MINUTES}}"
 
           attempts=5
           delay=10
           for i in $(seq 1 "$attempts"); do
             echo "::group::Attempt ${i}/${attempts}"
-            # --max-time covers a full free-tier cold start (~50s) plus the sync itself.
+            # The free tier sleeps when idle and takes about a minute to wake: allow for it on the first call.
+            rm -f /tmp/body.txt
+            # curl prints 000 itself when it cannot connect, so the `|| true` only keeps `set -e` from stopping us.
             http_code=$(curl -sS -o /tmp/body.txt -w '%{http_code}' \
-              --connect-timeout 30 --max-time 900 \
+              --connect-timeout 30 --max-time 150 \
               -X POST "${url}" \
               -H "Authorization: Bearer ${CRON_SECRET}" \
-              -H "Content-Type: application/json" || echo "000")
+              -H "Content-Type: application/json" \
+              -d "${body}" || true)
             echo "HTTP ${http_code}"
-            echo "Response body:"; cat /tmp/body.txt || true; echo
+            echo "Response body:"; cat /tmp/body.txt 2>/dev/null || true; echo
             echo "::endgroup::"
 
             if [ "$http_code" = "200" ]; then
-              echo "Sync triggered successfully."
+              state=$(sed -n 's/.*"state":"\([A-Z]*\)".*/\1/p' /tmp/body.txt)
+              echo "Tick answered: ${state:-unknown}"
+              {
+                echo "### Sync tick"
+                echo "State: **${state:-unknown}** (STARTED = a sync was due and began, FRESH = data is recent enough, RUNNING = one is already in progress)"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            # 401/403 are configuration errors — retrying will not help. Fail loudly now.
+            # 401/403 are configuration errors: retrying will not help. Fail loudly now.
             if [ "$http_code" = "401" ] || [ "$http_code" = "403" ]; then
               echo "::error::Unauthorized (${http_code}). Check the CRON_SECRET secret matches the backend."
               exit 1
@@ -83,5 +110,5 @@ jobs:
             fi
           done
 
-          echo "::error::Sync failed after ${attempts} attempts."
+          echo "::error::The sync tick failed after ${attempts} attempts."
           exit 1

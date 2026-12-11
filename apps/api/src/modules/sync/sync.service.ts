@@ -69,6 +69,32 @@ export class SyncService implements OnModuleInit {
     this.queue.register((payload) => this.execute(payload));
   }
 
+  private readonly finishedListeners: ((job: SyncJobSummary) => void | Promise<void>)[] = [];
+
+  /**
+   * Run something after any sync job finishes successfully, whoever started it (a scheduler, the tool
+   * refreshing itself, the Sync button). A listener's failure is logged and never affects the sync.
+   */
+  onJobFinished(listener: (job: SyncJobSummary) => void | Promise<void>): void {
+    this.finishedListeners.push(listener);
+  }
+
+  private async notifyFinished(jobId: string): Promise<void> {
+    if (this.finishedListeners.length === 0) return;
+    try {
+      const summary = await this.findJob(jobId);
+      for (const listener of this.finishedListeners) {
+        try {
+          await listener(summary);
+        } catch (error) {
+          this.logger.warn(`A sync-finished listener failed: ${(error as Error).message}`);
+        }
+      }
+    } catch (error) {
+      this.logger.warn(`Could not notify sync-finished listeners: ${(error as Error).message}`);
+    }
+  }
+
   /**
    * Every program day whose stored results this sync could have changed.
    *
@@ -242,20 +268,38 @@ export class SyncService implements OnModuleInit {
       throw error;
     }
 
+    return this.waitForJob(job.id, waitMs, pollIntervalMs);
+  }
+
+  /**
+   * Wait for an existing job to reach a terminal status.
+   *
+   * Split out of `runToCompletion` so a caller that finds a sync ALREADY running can wait for that one
+   * instead of starting a second.
+   */
+  async waitForJob(jobId: string, waitMs = 25 * 60 * 1000, pollIntervalMs = 3000): Promise<SyncJobSummary> {
     const terminal = new Set(['COMPLETED', 'COMPLETED_WITH_ERRORS', 'FAILED', 'CANCELLED']);
     const deadline = Date.now() + waitMs;
 
     for (;;) {
-      const current = await this.findJob(job.id);
+      const current = await this.findJob(jobId);
       if (terminal.has(current.status)) return current;
       if (Date.now() > deadline) {
         throw new Error(
-          `Sync job ${job.id} did not finish within ${Math.round(waitMs / 60000)} minutes ` +
+          `Sync job ${jobId} did not finish within ${Math.round(waitMs / 60000)} minutes ` +
             `(last status: ${current.status}, ${current.processedStudents}/${current.totalStudents}).`,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
+  }
+
+  /**
+   * How many students a full sync covers: the ones it resolves for an ordinary run (active, or
+   * still enrolled in Infosys). Used to tell a full sync from a one-student re-sync.
+   */
+  async countSyncable(): Promise<number> {
+    return (await this.resolveStudentIds('INCREMENTAL')).length;
   }
 
   /** Execute a queued job. Invoked by the queue driver, never called directly. */
@@ -374,6 +418,7 @@ export class SyncService implements OnModuleInit {
         failed,
         skipped,
       });
+      await this.notifyFinished(job.id);
     } catch (error) {
       const finishedAt = new Date();
       await this.prisma.syncJob.update({

@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTheme } from 'next-themes';
 import { Command } from 'cmdk';
@@ -136,16 +136,66 @@ export function AppShell({ children }: { children: ReactNode }) {
     refetchInterval: 15_000,
   });
 
+  const canSync = user?.role === 'ADMIN' || user?.role === 'MENTOR';
+
   const syncMutation = useMutation({
     mutationFn: () => api.startSync({ mode: 'INCREMENTAL' }),
     onSuccess: (job) => {
-      toast.success('Sync started', {
-        description: `Checking ${job.totalStudents} students against LeetCode.`,
-      });
+      // The server never runs two full syncs at once: pressing Sync while one is running, or just after one
+      // finished, returns that job. Say so, instead of claiming a new sync started.
+      const finished = job.status !== 'QUEUED' && job.status !== 'RUNNING';
+      const ageMs = Date.now() - new Date(job.createdAt).getTime();
+      if (finished) {
+        toast.info('Already up to date', { description: `The last sync finished ${timeAgo(job.finishedAt)}.` });
+      } else if (ageMs > 20_000) {
+        toast.info('A sync is already running', { description: `${job.progressPercent}% done. The page updates when it finishes.` });
+      } else {
+        toast.success('Sync started', { description: `Checking ${job.totalStudents} students against LeetCode.` });
+      }
       void queryClient.invalidateQueries({ queryKey: ['sync'] });
     },
     onError: (error: Error) => toast.error('Could not start sync', { description: error.message }),
   });
+
+  // The tool keeps its own data fresh while someone is looking at it: on opening, every 5 minutes, and
+  // when a tab is brought back to the front, it asks the server to sync IF the data is older than 15
+  // minutes and nothing is already running. The server decides (it never starts two), so any number of
+  // open tabs and people cause at most one sync, and a mentor no longer has to remember to press Sync.
+  const { mutate: ensureFresh } = useMutation({
+    mutationFn: () => api.ensureFreshSync({ maxAgeMinutes: 15 }),
+    onSuccess: (result) => {
+      if (result.state !== 'FRESH') void queryClient.invalidateQueries({ queryKey: ['sync'] });
+    },
+  });
+  useEffect(() => {
+    if (!checkedAuth || !canSync) return;
+    const run = () => {
+      if (document.visibilityState === 'visible') ensureFresh();
+    };
+    run();
+    const timer = setInterval(run, 5 * 60_000);
+    document.addEventListener('visibilitychange', run);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', run);
+    };
+  }, [checkedAuth, canSync, ensureFresh]);
+
+  // When a sync finishes, whoever started it, refresh what is on screen: the tables should show the new data
+  // without a reload. Detected by the latest FINISHED sync changing, not by catching it in the "running" state,
+  // so a sync that starts and ends between two checks still refreshes the page.
+  const lastFinishedAt = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!latestSync || latestSync.status === 'RUNNING' || latestSync.status === 'QUEUED') return;
+    if (lastFinishedAt.current === undefined) {
+      lastFinishedAt.current = latestSync.finishedAt; // the first look is only a baseline
+      return;
+    }
+    if (latestSync.finishedAt !== lastFinishedAt.current) {
+      lastFinishedAt.current = latestSync.finishedAt;
+      void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'sync' && q.queryKey[0] !== 'me' });
+    }
+  }, [latestSync, queryClient]);
 
   // Still on the password they were handed. The backend refuses every route but the one
   // that fixes that, so rendering the console would only paint a page whose every request
@@ -245,11 +295,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="ml-auto flex items-center gap-2">
             {latestSync ? (
-              <Badge tone={isRunning ? 'info' : latestSync.failedStudents > 0 ? 'warning' : 'success'}>
-                {isRunning
-                  ? `Syncing ${latestSync.progressPercent}%`
-                  : `Synced ${timeAgo(latestSync.finishedAt)}`}
-              </Badge>
+              <span
+                title={
+                  isRunning
+                    ? `A full sync is running: ${latestSync.processedStudents} of ${latestSync.totalStudents} students checked.`
+                    : `Last full sync: ${latestSync.succeededStudents} of ${latestSync.totalStudents} students read` +
+                      `${latestSync.failedStudents > 0 ? `, ${latestSync.failedStudents} could not be read (private or missing profiles)` : ''}` +
+                      `, ${latestSync.newSubmissions} new submissions. The tool re-syncs by itself while it is open.`
+                }
+              >
+                <Badge tone={isRunning ? 'info' : latestSync.failedStudents > 0 ? 'warning' : 'success'}>
+                  {isRunning ? `Syncing ${latestSync.progressPercent}%` : `Synced ${timeAgo(latestSync.finishedAt)}`}
+                </Badge>
+              </span>
             ) : null}
 
             <Button

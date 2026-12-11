@@ -52,6 +52,7 @@ function makeTasks(options: {
     batches as never,
     {} as never, // pace
     config as never,
+    {} as never, // freshness
   );
 
   return { service, emailReports };

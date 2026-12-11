@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 import { SYNC_MODES, type SyncMode } from '@dsa/shared';
 
 import { AllowsReadOnlyWrite, Audit, CurrentUser, Roles, type RequestUser } from '../../common/decorators';
 import { MentorScopeService } from '../campuses/mentor-scope.service';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+import { SyncFreshnessService } from './sync-freshness.service';
 import { SyncService } from './sync.service';
 
 class StartSyncDto {
@@ -13,6 +14,19 @@ class StartSyncDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) dayKey?: string;
   @IsOptional() @IsArray() @IsUUID(undefined, { each: true }) studentIds?: string[];
 }
+
+class EnsureFreshDto {
+  /** How old the last full sync may be before a new one starts. Default 15 minutes. */
+  @IsOptional() @IsInt() @Min(1) @Max(240) maxAgeMinutes?: number;
+}
+
+/**
+ * Pressing Sync again right after a sync should not run another: a full sync takes minutes, so one that finished
+ * less than this long ago is as fresh as a new one would be. Within this gap the press just reports that sync.
+ */
+const MANUAL_MIN_GAP_MS = 2 * 60_000;
+/** What "fresh enough" means for the tool refreshing itself while someone is looking at it. */
+const DEFAULT_MAX_AGE_MINUTES = 15;
 
 /**
  * Reprocess one historical program day.
@@ -33,6 +47,7 @@ class BackfillDayDto {
 export class SyncController {
   constructor(
     private readonly sync: SyncService,
+    private readonly freshness: SyncFreshnessService,
     private readonly mentorScope: MentorScopeService,
   ) {}
 
@@ -41,8 +56,19 @@ export class SyncController {
   @AllowsReadOnlyWrite()
   @Roles('ADMIN', 'MENTOR')
   @Audit('SYNC_STARTED', 'SyncJob')
-  @ApiOperation({ summary: 'Start a sync. Returns immediately; poll the job for progress.' })
-  start(@Body() dto: StartSyncDto, @CurrentUser() user: RequestUser) {
+  @ApiOperation({
+    summary: 'Start a sync. Returns immediately; poll the job for progress.',
+    description:
+      'An ordinary full sync never runs twice at once: if one is already running, or one finished in the last ' +
+      '2 minutes, that job is returned instead of starting another. A run for chosen students, another day or a ' +
+      'full re-read is always started as asked.',
+  })
+  async start(@Body() dto: StartSyncDto, @CurrentUser() user: RequestUser) {
+    const ordinary = !dto.studentIds?.length && !dto.dayKey && (dto.mode ?? 'INCREMENTAL') === 'INCREMENTAL';
+    if (ordinary) {
+      const result = await this.freshness.ensureFresh({ maxAgeMs: MANUAL_MIN_GAP_MS, trigger: 'MANUAL', userId: user.id });
+      return result.job ?? (await this.freshness.latestForLabel());
+    }
     return this.sync.start({
       mode: dto.mode ?? 'INCREMENTAL',
       trigger: 'MANUAL',
@@ -88,10 +114,27 @@ export class SyncController {
     return this.sync.listJobs(query.page, query.pageSize);
   }
 
+  /**
+   * Called by the tool itself while someone has it open: sync only if the data is older than
+   * `maxAgeMinutes` and no sync is running. Safe to call as often as you like; it never starts two.
+   */
+  @Post('ensure-fresh')
+  @HttpCode(200)
+  @AllowsReadOnlyWrite()
+  @Roles('ADMIN', 'MENTOR')
+  @ApiOperation({ summary: 'Sync only if the data is older than maxAgeMinutes and no sync is already running' })
+  ensureFresh(@Body() dto: EnsureFreshDto, @CurrentUser() user: RequestUser) {
+    return this.freshness.ensureFresh({
+      maxAgeMs: (dto.maxAgeMinutes ?? DEFAULT_MAX_AGE_MINUTES) * 60_000,
+      trigger: 'API',
+      userId: user.id,
+    });
+  }
+
   @Get('latest')
-  @ApiOperation({ summary: 'The most recent sync job' })
+  @ApiOperation({ summary: 'The job the "Synced X ago" label describes: the running or latest FULL sync' })
   latest() {
-    return this.sync.latestJob();
+    return this.freshness.latestForLabel();
   }
 
   @Get('queue')

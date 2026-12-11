@@ -795,6 +795,17 @@ export const api = {
   startSync: (body: { mode?: string; dayKey?: string; studentIds?: string[] } = {}) =>
     apiFetch<SyncJobSummary>('/sync', { method: 'POST', body }),
 
+  /**
+   * Sync only if the data is older than `maxAgeMinutes` and no sync is already running. Called by the
+   * tool itself while someone has it open; safe to call as often as you like, it never starts two.
+   */
+  ensureFreshSync: (body: { maxAgeMinutes?: number } = {}) =>
+    apiFetch<{
+      state: 'FRESH' | 'RUNNING' | 'STARTED';
+      job: SyncJobSummary | null;
+      lastFullSync: { jobId: string; finishedAt: string; ageSeconds: number } | null;
+    }>('/sync/ensure-fresh', { method: 'POST', body }),
+
   retryFailedSync: () => apiFetch<SyncJobSummary>('/sync/retry-failed', { method: 'POST' }),
 
   syncJob: (id: string) => apiFetch<SyncJobSummary>(`/sync/jobs/${id}`),

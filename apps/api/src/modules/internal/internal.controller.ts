@@ -31,6 +31,7 @@ import { IntegrityService } from './integrity.service';
 import { AttemptsCheckService } from './attempts-check.service';
 import { StudentImportService } from '../students/student-import.service';
 import { CampusesService } from '../campuses/campuses.service';
+import { SyncFreshnessService } from '../sync/sync-freshness.service';
 
 @ApiExcludeController()
 @Public()
@@ -45,6 +46,7 @@ export class InternalController {
     private readonly attemptsCheck: AttemptsCheckService,
     private readonly importer: StudentImportService,
     private readonly campuses: CampusesService,
+    private readonly freshness: SyncFreshnessService,
   ) {}
 
   /**
@@ -214,6 +216,31 @@ export class InternalController {
   attemptsCheckReport(@Query('studentId') studentId?: string) {
     if (studentId && !/^[0-9a-f-]{36}$/i.test(studentId)) throw new BadRequestException('studentId must be a uuid.');
     return this.attemptsCheck.report(studentId);
+  }
+
+  /**
+   * The scheduler tick: "sync if the data is getting old". Answers in milliseconds and never waits for
+   * the sync, so any free scheduler with a short timeout can call it every few minutes: GitHub Actions,
+   * cron-job.org, anything that can send one POST with a header.
+   *
+   * It is safe to call far more often than you want syncs. If the last full sync finished less than
+   * `maxAgeMinutes` ago (default 8; 0 means "sync now") nothing starts; if one is running nothing starts; so two schedulers
+   * ticking at once, or a tick landing during a manual sync, still give exactly one sync.
+   */
+  @Post('sync/tick')
+  @HttpCode(200)
+  async syncTick(@Body() body: { maxAgeMinutes?: number }) {
+    const asked = Number(body?.maxAgeMinutes);
+    // 0 is a real request ("sync now"); anything that is not a non-negative number falls back to the default.
+    const minutes = Number.isFinite(asked) && asked >= 0 ? Math.min(asked, 240) : 8;
+    const result = await this.freshness.ensureFresh({ maxAgeMs: Math.round(minutes * 60_000), trigger: 'CRON' });
+    return {
+      ok: true,
+      state: result.state,
+      jobId: result.job?.id ?? null,
+      lastFullSyncAgeSeconds: result.lastFullSync?.ageSeconds ?? null,
+      maxAgeMinutes: minutes,
+    };
   }
 
   @Post('sync')

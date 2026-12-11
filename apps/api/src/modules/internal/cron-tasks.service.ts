@@ -6,11 +6,12 @@
  * "what a sync does" and "what a nightly rollup does" — not three subtly different ones.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import type { DayKey, EmailReportRecord, SyncJobSummary } from '@dsa/shared';
 
 import { CONFIG_TOKEN, type AppConfig } from '../../config/configuration';
 import { PaceService, type PaceRecomputeSummary } from '../pace/pace.service';
+import { SyncFreshnessService } from '../sync/sync-freshness.service';
 import { ProgramTimeService } from '../../common/services/program-time.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
@@ -71,7 +72,7 @@ const SUPERSEDED_DAYS_PER_BATCH = 10;
 const PACE_LOOKUPS_AFTER_SYNC = 60;
 
 @Injectable()
-export class CronTasksService {
+export class CronTasksService implements OnModuleInit {
   private readonly logger = new Logger(CronTasksService.name);
 
   constructor(
@@ -85,7 +86,19 @@ export class CronTasksService {
     private readonly batches: BatchesService,
     private readonly pace: PaceService,
     @Inject(CONFIG_TOKEN) private readonly config: AppConfig,
+    private readonly freshness: SyncFreshnessService,
   ) {}
+
+  /**
+   * Fresh submissions are what the pace flags are made of, so refresh them after ANY sync that brought
+   * some in, however it was started. Best effort: the flags are informational, and a failure here must
+   * never turn a good sync into a failed one (and `runPaceFlags` never throws).
+   */
+  onModuleInit(): void {
+    this.sync.onJobFinished(async (job) => {
+      if (job.newSubmissions > 0) await this.runPaceFlags({ maxLookups: PACE_LOOKUPS_AFTER_SYNC });
+    });
+  }
 
   /**
    * Run an incremental sync to completion.
@@ -95,18 +108,22 @@ export class CronTasksService {
    */
   async runSync(): Promise<SyncJobSummary | null> {
     this.logger.log('Starting incremental sync');
-    const result = await this.sync.runToCompletion({ mode: 'INCREMENTAL', trigger: 'CRON' });
-    if (!result) {
-      this.logger.warn('Sync skipped: no active students.');
-      return null;
+    // Never a second sync on top of one already running: join it and wait for that one.
+    let result: SyncJobSummary;
+    try {
+      const fresh = await this.freshness.ensureFresh({ maxAgeMs: 0, trigger: 'CRON' });
+      result = await this.sync.waitForJob(fresh.job!.id);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        this.logger.warn(`Sync skipped: ${error.message}`);
+        return null;
+      }
+      throw error;
     }
     this.logger.log(
       `Sync ${result.status}: ${result.succeededStudents}/${result.totalStudents} ok, ` +
         `${result.newSubmissions} new submissions`,
     );
-    // Fresh submissions are what the pace flags are made of, so refresh them now. Best effort: the
-    // flags are informational, and a failure here must never turn a good sync into a failed one.
-    if (result.newSubmissions > 0) await this.runPaceFlags({ maxLookups: PACE_LOOKUPS_AFTER_SYNC });
     return result;
   }
 
