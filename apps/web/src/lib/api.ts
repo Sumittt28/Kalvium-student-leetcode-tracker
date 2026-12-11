@@ -607,6 +607,8 @@ export const api = {
 
   campusDailyReport: (params: {
     asOf: string;
+    /** First day to include; omitted/null = every day since tracking began. */
+    from?: string | null;
     campus?: string | null;
     batch?: string | null;
     squad?: string | null;
@@ -616,6 +618,7 @@ export const api = {
     apiFetch<CampusDailyReportResponse>(
       `/campus-analysis/daily-report${qs({
         asOf: params.asOf,
+        from: params.from,
         campus: params.campus,
         batch: params.batch,
         squad: params.squad,
@@ -626,6 +629,7 @@ export const api = {
 
   campusDailyReportExportPath: (params: {
     asOf: string;
+    from?: string | null;
     campus?: string | null;
     batch?: string | null;
     squad?: string | null;
@@ -634,6 +638,7 @@ export const api = {
   }) =>
     `/campus-analysis/daily-report/export${qs({
       asOf: params.asOf,
+      from: params.from,
       campus: params.campus,
       batch: params.batch,
       squad: params.squad,

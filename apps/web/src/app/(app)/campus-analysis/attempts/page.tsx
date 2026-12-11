@@ -11,7 +11,7 @@
  * This page only chooses filters and renders; it never counts anything itself.
  */
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
@@ -27,6 +27,8 @@ import {
 } from '@dsa/shared';
 
 import { api, downloadFile, type CampusAttemptsParams } from '@/lib/api';
+import { useAnalysisDefaults } from '@/lib/use-analysis-defaults';
+import { DatePresets } from '@/components/date-presets';
 import {
   Badge,
   Button,
@@ -257,8 +259,18 @@ export default function CampusAttemptsPage() {
   const [campus, setCampus] = useState('ALL');
   const [batch, setBatch] = useState('ALL');
   const [squad, setSquad] = useState('ALL');
+  // Opens on the 1st of the current month to today (programme time). Clear the boxes for all time.
+  const defaults = useAnalysisDefaults();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [datesReady, setDatesReady] = useState(false);
+  useEffect(() => {
+    if (defaults && !datesReady) {
+      setFrom(defaults.range.from);
+      setTo(defaults.range.to);
+      setDatesReady(true);
+    }
+  }, [defaults, datesReady]);
   const [problem, setProblem] = useState('ALL');
   const [difficulty, setDifficulty] = useState('ALL');
   const [view, setView] = useState<AttemptView>(DEFAULT_ATTEMPT_VIEW);
@@ -288,6 +300,8 @@ export default function CampusAttemptsPage() {
   const report = useQuery({
     queryKey: ['campus-attempts', params],
     queryFn: () => api.campusAttempts(params),
+    // Wait for the default dates, so nothing is fetched for the wrong period first.
+    enabled: datesReady,
   });
 
   const batchOptions = (studentFilters.data?.batches ?? []).filter((b) => campus === 'ALL' || b.campusId === campus);
@@ -461,6 +475,15 @@ export default function CampusAttemptsPage() {
               to
             </label>
             <input id="att-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className={selectClass} />
+          </div>
+          <div className="space-y-1">
+            <span className={labelClass}>Quick range</span>
+            <DatePresets
+              today={defaults?.today ?? null}
+              from={from}
+              to={to}
+              onPick={(r) => { setFrom(r.from); setTo(r.to); }}
+            />
           </div>
           <div className="space-y-1">
             <label htmlFor="att-problem" className={labelClass}>

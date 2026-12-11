@@ -13,14 +13,16 @@
  * (the campus picker itself only ever offers those, same as everywhere else).
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { CAMPUS_CATEGORIES, CAMPUS_CATEGORY_LABELS } from '@dsa/shared';
 
 import { api, downloadFile } from '@/lib/api';
-import { cn, todayKey } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { useAnalysisDefaults } from '@/lib/use-analysis-defaults';
+import { DatePresets } from '@/components/date-presets';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Skeleton, TableShell, Td } from '@/components/ui';
 
 const HEADER_CELL =
@@ -28,7 +30,19 @@ const HEADER_CELL =
   'px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-fg-muted)] align-bottom';
 
 export default function CampusDailyReportPage() {
-  const [asOf, setAsOf] = useState(todayKey());
+  // Opens on the 1st of the current month to today (programme time). Clear "From" for every day since tracking began.
+  const defaults = useAnalysisDefaults();
+  const [from, setFrom] = useState('');
+  const [asOf, setAsOf] = useState('');
+  const [datesReady, setDatesReady] = useState(false);
+  useEffect(() => {
+    if (defaults && !datesReady) {
+      setFrom(defaults.range.from);
+      setAsOf(defaults.range.to);
+      setDatesReady(true);
+    }
+  }, [defaults, datesReady]);
+  const rangeError = from && asOf && from > asOf ? 'From cannot be after As of Date.' : null;
   const [campus, setCampus] = useState('ALL');
   const [batch, setBatch] = useState('ALL');
   const [squad, setSquad] = useState('ALL');
@@ -41,6 +55,7 @@ export default function CampusDailyReportPage() {
 
   const params = {
     asOf,
+    from: from || null,
     campus: campus === 'ALL' ? null : campus,
     batch: batch === 'ALL' ? null : batch,
     squad: squad === 'ALL' ? null : squad,
@@ -49,8 +64,10 @@ export default function CampusDailyReportPage() {
   };
 
   const report = useQuery({
-    queryKey: ['campus-daily-report', asOf, campus, batch, squad, category, search],
+    queryKey: ['campus-daily-report', from, asOf, campus, batch, squad, category, search],
     queryFn: () => api.campusDailyReport(params),
+    // Wait for the default dates, so nothing is fetched for the wrong period first.
+    enabled: datesReady && !rangeError,
   });
 
   const batchOptions = (studentFilters.data?.batches ?? []).filter((b) => campus === 'ALL' || b.campusId === campus);
@@ -59,7 +76,7 @@ export default function CampusDailyReportPage() {
   const handleExport = async (): Promise<void> => {
     setExporting(true);
     try {
-      await downloadFile(api.campusDailyReportExportPath(params), `campus-analysis-report-${asOf}.xlsx`);
+      await downloadFile(api.campusDailyReportExportPath(params), `campus-analysis-report-${from ? `${from}_to_` : ''}${asOf}.xlsx`);
     } catch (error) {
       toast.error('Export failed', { description: error instanceof Error ? error.message : undefined });
     } finally {
@@ -76,7 +93,7 @@ export default function CampusDailyReportPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Campus Analysis — Daily Report</h1>
           <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
-            Every day with real submission data, from the earliest through the selected date.
+            Every day with real submission data from the selected From date through the As of Date. Clear From to start at the earliest day.
           </p>
         </div>
         <Button variant="primary" onClick={() => void handleExport()} loading={exporting}>
@@ -88,10 +105,25 @@ export default function CampusDailyReportPage() {
       <Card>
         <div className="flex flex-wrap items-end gap-3 p-4">
           <div className="space-y-1">
+            <label htmlFor="report-from" className="text-xs font-medium text-[var(--color-fg-muted)]">
+              From
+            </label>
+            <input id="report-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={selectClass} />
+          </div>
+          <div className="space-y-1">
             <label htmlFor="report-as-of" className="text-xs font-medium text-[var(--color-fg-muted)]">
               As of Date
             </label>
             <input id="report-as-of" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={selectClass} />
+          </div>
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-[var(--color-fg-muted)]">Quick range</span>
+            <DatePresets
+              today={defaults?.today ?? null}
+              from={from}
+              to={asOf}
+              onPick={(r) => { setFrom(r.from); setAsOf(r.to); }}
+            />
           </div>
           <div className="space-y-1">
             <label htmlFor="report-campus" className="text-xs font-medium text-[var(--color-fg-muted)]">
@@ -168,6 +200,7 @@ export default function CampusDailyReportPage() {
             />
           </div>
         </div>
+              {rangeError ? <p className="px-4 pb-3 text-xs text-red-600">{rangeError}</p> : null}
       </Card>
 
       {report.isLoading ? (

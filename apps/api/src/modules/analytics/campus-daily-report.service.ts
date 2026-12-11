@@ -26,6 +26,8 @@ import type { RequestUser } from '../../common/decorators';
 import { CampusAnalysisService } from './campus-analysis.service';
 
 export interface CampusDailyReportFilters {
+  /** First day to include. Omitted: every day since tracking began (the report's original behaviour). */
+  from?: DayKey | null;
   campusId?: string | null;
   batch?: string | null;
   squad?: string | null;
@@ -57,6 +59,7 @@ export class CampusDailyReportService {
     asOf: DayKey,
     filters: CampusDailyReportFilters = {},
   ): Promise<CampusDailyReportResponse> {
+    const from = filters.from ?? null;
     const { students } = await this.campusAnalysis.allStudents(user, {
       to: asOf,
       campusId: filters.campusId ?? undefined,
@@ -64,17 +67,17 @@ export class CampusDailyReportService {
     const studentIds = students.map((s) => s.studentId);
 
     if (studentIds.length === 0) {
-      return { asOf, trackingStart: null, days: [], weeks: [], rows: [] };
+      return { asOf, from, trackingStart: null, days: [], weeks: [], rows: [] };
     }
 
     const earliest = await this.prisma.dailyStatus.findFirst({
-      where: { studentId: { in: studentIds }, dayKey: { lte: asOf } },
+      where: { studentId: { in: studentIds }, dayKey: { ...(from ? { gte: from } : {}), lte: asOf } },
       orderBy: { dayKey: 'asc' },
       select: { dayKey: true },
     });
     const trackingStart = earliest?.dayKey as DayKey | undefined;
     if (!trackingStart) {
-      return { asOf, trackingStart: null, days: [], weeks: [], rows: this.filterAndRank(students, new Map(), [], filters) };
+      return { asOf, from, trackingStart: null, days: [], weeks: [], rows: this.filterAndRank(students, new Map(), [], filters) };
     }
 
     const statuses = await this.prisma.dailyStatus.findMany({
@@ -132,7 +135,7 @@ export class CampusDailyReportService {
     }
 
     const rows = this.filterAndRank(students, solvedByStudent, dayKeysWithData, filters);
-    return { asOf, trackingStart, days, weeks, rows };
+    return { asOf, from, trackingStart, days, weeks, rows };
   }
 
   private filterAndRank(

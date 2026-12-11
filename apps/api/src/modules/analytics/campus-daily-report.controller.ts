@@ -8,6 +8,19 @@ import { CampusDailyReportService } from './campus-daily-report.service';
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * The optional first day. Absent means "since tracking began". It must be a real date and not after
+ * `asOf`: a range that ends before it starts is a mistake to report, not an empty result to return.
+ */
+function parseFrom(from: string | undefined, asOf: string): string | null {
+  if (!from) return null;
+  if (!DAY_KEY.test(from) || Number.isNaN(Date.parse(`${from}T00:00:00Z`))) {
+    throw new BadRequestException('from must be a real date in YYYY-MM-DD format.');
+  }
+  if (from > asOf) throw new BadRequestException(`from (${from}) is after asOf (${asOf}).`);
+  return from;
+}
+
 function parseAsOf(asOf: string | undefined): string {
   if (!asOf) throw new BadRequestException('asOf is required, as YYYY-MM-DD.');
   if (!DAY_KEY.test(asOf)) throw new BadRequestException('asOf must be in YYYY-MM-DD format.');
@@ -32,13 +45,16 @@ export class CampusDailyReportController {
   get(
     @CurrentUser() user: RequestUser,
     @Query('asOf') asOf: string | undefined,
+    @Query('from') from: string | undefined,
     @Query('campus') campus: string | undefined,
     @Query('batch') batch: string | undefined,
     @Query('squad') squad: string | undefined,
     @Query('category') category: string | undefined,
     @Query('search') search: string | undefined,
   ) {
-    return this.report.buildReport(user, parseAsOf(asOf), {
+    const resolvedAsOf = parseAsOf(asOf);
+    return this.report.buildReport(user, resolvedAsOf, {
+      from: parseFrom(from, resolvedAsOf),
       campusId: campus || null,
       batch: batch || null,
       squad: squad || null,
@@ -53,6 +69,7 @@ export class CampusDailyReportController {
   async export(
     @CurrentUser() user: RequestUser,
     @Query('asOf') asOf: string | undefined,
+    @Query('from') from: string | undefined,
     @Query('campus') campus: string | undefined,
     @Query('batch') batch: string | undefined,
     @Query('squad') squad: string | undefined,
@@ -61,7 +78,9 @@ export class CampusDailyReportController {
     @Res() res: Response,
   ): Promise<void> {
     const resolvedAsOf = parseAsOf(asOf);
+    const resolvedFrom = parseFrom(from, resolvedAsOf);
     const buffer = await this.report.buildWorkbook(user, resolvedAsOf, {
+      from: resolvedFrom,
       campusId: campus || null,
       batch: batch || null,
       squad: squad || null,
@@ -69,7 +88,7 @@ export class CampusDailyReportController {
       search: search || null,
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="campus-analysis-report-${resolvedAsOf}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="campus-analysis-report-${resolvedFrom ? `${resolvedFrom}_to_` : ''}${resolvedAsOf}.xlsx"`);
     res.send(buffer);
   }
 }

@@ -233,3 +233,83 @@ describe('CampusDailyReportService.buildReport', () => {
     expect(sheet.lastRow!.number).toBe(3 + jsonReport.rows.length);
   });
 });
+
+describe('CampusDailyReportService.buildReport: the optional "from" date', () => {
+  const find = (r: Awaited<ReturnType<typeof report.buildReport>>, id: string) => r.rows.find((row) => row.studentId === id)!;
+
+  it('without "from" the report is exactly what it always was: every day since tracking began', async () => {
+    const r = await report.buildReport(admin, day4);
+    expect(r.from).toBeNull();
+    expect(r.days.map((d) => d.dayKey)).toEqual([day1, day2, day4]);
+    expect(find(r, strongStudent).total).toBe(6);
+  });
+
+  it('"from" drops the earlier days and counts the Total over the chosen days only', async () => {
+    const r = await report.buildReport(admin, day4, { from: day2 });
+    expect(r.from).toBe(day2);
+    expect(r.days.map((d) => d.dayKey)).toEqual([day2, day4]);
+    expect(find(r, strongStudent).daily[day1]).toBeUndefined();
+    expect(find(r, strongStudent).total).toBe(4); // day2 + day4, not 6
+    expect(find(r, weakStudent).total).toBe(0);
+  });
+
+  it('the first column is the first day WITH data on or after "from"; a day with none is not invented', async () => {
+    const r = await report.buildReport(admin, day4, { from: skippedDay }); // nothing was assigned that day
+    expect(r.days.map((d) => d.dayKey)).toEqual([day4]);
+    expect(r.trackingStart).toBe(day4);
+    expect(find(r, strongStudent).total).toBe(2);
+  });
+
+  it('"from" earlier than any data changes nothing', async () => {
+    const all = await report.buildReport(admin, day4);
+    const early = await report.buildReport(admin, day4, { from: '2099-01-01' });
+    expect(early.days).toEqual(all.days);
+    expect(early.rows.map((x) => [x.studentId, x.total])).toEqual(all.rows.map((x) => [x.studentId, x.total]));
+  });
+
+  it('"from" equal to the as-of date is that one day', async () => {
+    const r = await report.buildReport(admin, day2, { from: day2 });
+    expect(r.days.map((d) => d.dayKey)).toEqual([day2]);
+    expect(find(r, strongStudent).total).toBe(2);
+  });
+
+  it('a range with no data at all lists the students with zero, and no day columns', async () => {
+    const r = await report.buildReport(admin, '2099-08-20', { from: '2099-08-10' });
+    expect(r.days).toEqual([]);
+    expect(r.trackingStart).toBeNull();
+    expect(r.rows.every((x) => x.total === 0)).toBe(true);
+    expect(r.rows.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('weeks are labelled from the first day shown, not from the start of tracking', async () => {
+    const r = await report.buildReport(admin, day4, { from: day2 });
+    expect(r.weeks).toHaveLength(1);
+    expect(r.weeks[0]!.label).toContain('Aug');
+    expect(r.weeks[0]!.days).toEqual([day2, day4]);
+  });
+
+  it('the ranking follows the chosen days', async () => {
+    const r = await report.buildReport(admin, day4, { from: day4 });
+    expect(r.rows[0]!.studentId).toBe(strongStudent);
+    expect(r.rows[0]!.total).toBe(2);
+  });
+
+  it('combines with the other filters', async () => {
+    const r = await report.buildReport(admin, day4, { from: day2, batch: `${RUN} Weak Batch` });
+    expect(r.rows.map((x) => x.studentId)).toEqual([weakStudent]);
+    expect(r.days.map((d) => d.dayKey)).toEqual([day2, day4]);
+  });
+
+  it('the exported workbook honours "from" and matches the on-screen report', async () => {
+    const json = await report.buildReport(admin, day4, { from: day2 });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load((await report.buildWorkbook(admin, day4, { from: day2 })) as never);
+    const sheet = workbook.getWorksheet('Campus Analysis Report')!;
+    json.rows.forEach((row, i) => expect(sheet.getCell(4 + i, 2).value).toBe(row.name));
+    const text: string[] = [];
+    sheet.getRow(2).eachCell((c) => text.push(String(c.value ?? '')));
+    const dayHeaders = text.join(' | ');
+    expect(dayHeaders, 'the first shown day is a column').toContain('4 Aug');
+    expect(dayHeaders, 'day1 is before "from"').not.toContain('3 Aug');
+  });
+});

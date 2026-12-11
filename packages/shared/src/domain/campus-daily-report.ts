@@ -46,6 +46,11 @@ export interface CampusDailyReportRow {
 
 export interface CampusDailyReportResponse {
   asOf: DayKey;
+  /**
+   * The first day asked for, or `null` when none was (every day since tracking began). When set, the days
+   * shown, each student's Total and the ranking all cover only `from` to `asOf`.
+   */
+  from: DayKey | null;
   trackingStart: DayKey | null;
   days: CampusDailyReportDay[];
   weeks: CampusDailyReportWeek[];

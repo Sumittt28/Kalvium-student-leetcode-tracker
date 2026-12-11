@@ -7,6 +7,7 @@
  */
 
 export * from './domain/time';
+export * from './domain/date-range';
 export * from './domain/batch';
 export * from './domain/cohort-display';
 export * from './domain/password-policy';

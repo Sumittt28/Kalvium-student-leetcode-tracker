@@ -18,7 +18,7 @@
  *   Week         = Tuesday to Saturday (Coding Hours schedule)
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Users, BookOpen, Target, CheckCircle, Search, AlertTriangle } from 'lucide-react';
 
@@ -27,6 +27,8 @@ import { PACE_DEFINITION, PACE_RULES, PACE_STATUS_LABEL, PACE_TIER_LABEL, PRACTI
 
 import { api, type CodingHoursOverview } from '@/lib/api';
 import { PACE_STYLES, paceTooltip } from '@/lib/pace-ui';
+import { useAnalysisDefaults } from '@/lib/use-analysis-defaults';
+import { DatePresets } from '@/components/date-presets';
 import {
   Button,
   Card,
@@ -80,8 +82,18 @@ function practiceBreakdown(p: { solvedAll: number; solvedAssigned: number; ownPr
 
 export default function CampusAnalysisPage() {
   const [campusId, setCampusId] = useState('');
-  const [startDate, setStartDate] = useState('2026-10-13');
-  const [endDate, setEndDate] = useState('2026-10-17');
+  // Opens on the 1st of the current month to today (programme time). Empty until the page has mounted.
+  const defaults = useAnalysisDefaults();
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [datesReady, setDatesReady] = useState(false);
+  useEffect(() => {
+    if (defaults && !datesReady) {
+      setStartDate(defaults.range.from);
+      setEndDate(defaults.range.to);
+      setDatesReady(true);
+    }
+  }, [defaults, datesReady]);
   const [studentSearch, setStudentSearch] = useState('');
   const [bandFilter, setBandFilter] = useState('ALL');
   const [paceFilter, setPaceFilter] = useState<'ALL' | 'REVIEW' | 'HIGH'>('ALL');
@@ -109,7 +121,8 @@ export default function CampusAnalysisPage() {
         from: startDate || undefined,
         to: endDate || undefined,
       }),
-    enabled: !!effectiveCampusId && !dateError,
+    // Wait for the default dates, so nothing is fetched for the wrong period first.
+    enabled: datesReady && !!effectiveCampusId && !dateError,
   });
 
   const data = overview.data;
@@ -152,19 +165,6 @@ export default function CampusAnalysisPage() {
     return counts;
   }, [data]);
 
-  // Quick-select presets
-  const applyPreset = (label: string) => {
-    const today = new Date();
-    // Local calendar date (not toISOString, which is UTC and would give yesterday before 05:30 IST).
-    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const shift = (d: Date, n: number) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
-    switch (label) {
-      case 'last5': setStartDate(fmt(shift(today, -4))); setEndDate(fmt(today)); break;
-      case 'last7': setStartDate(fmt(shift(today, -6))); setEndDate(fmt(today)); break;
-      case 'week1': setStartDate('2026-10-13'); setEndDate('2026-10-17'); break;
-      case 'week2': setStartDate('2026-10-19'); setEndDate('2026-10-24'); break;
-    }
-  };
 
   return (
     <div className="space-y-8">
@@ -214,21 +214,13 @@ export default function CampusAnalysisPage() {
             />
           </label>
 
-          {/* Quick presets */}
-          <div className="flex items-center gap-1">
-            <button onClick={() => applyPreset('week1')} className="rounded border border-[var(--color-border)] px-2 py-1.5 text-xs hover:bg-[var(--color-surface-sunken)]">
-              13–17 Oct
-            </button>
-            <button onClick={() => applyPreset('week2')} className="rounded border border-[var(--color-border)] px-2 py-1.5 text-xs hover:bg-[var(--color-surface-sunken)]">
-              19–24 Oct
-            </button>
-            <button onClick={() => applyPreset('last5')} className="rounded border border-[var(--color-border)] px-2 py-1.5 text-xs hover:bg-[var(--color-surface-sunken)]">
-              Last 5 days
-            </button>
-            <button onClick={() => applyPreset('last7')} className="rounded border border-[var(--color-border)] px-2 py-1.5 text-xs hover:bg-[var(--color-surface-sunken)]">
-              Last 7 days
-            </button>
-          </div>
+          {/* Quick presets: the same row on every analysis screen */}
+          <DatePresets
+            today={defaults?.today ?? null}
+            from={startDate}
+            to={endDate}
+            onPick={(r) => { setStartDate(r.from); setEndDate(r.to); }}
+          />
         </div>
 
         {/* Validation error */}
