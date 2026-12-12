@@ -16,9 +16,18 @@ Until December 2026 the only automatic trigger was a GitHub Actions schedule. Me
 - So people pressed **Sync** by hand: 31 of the last 60 syncs were manual.
 - Nothing stopped overlaps: a manual sync and a scheduled one ran on top of each other on 11 Dec.
 
-GitHub documents `schedule` as best effort (delayed or dropped under load, worst at the top of the hour).
-No configuration makes it reliable, so the fix is several independent triggers plus one place that makes
-sure they cannot pile up.
+GitHub documents `schedule` as best effort (delayed or dropped under load, worst at the top of the hour),
+and for this repository it turned out to be far worse than the sync alone:
+
+- After the schedule was tightened to every 10 minutes, GitHub started the workflow **zero times in the next
+  9 hours**. The data was 8.6 hours old on the morning of 12 Dec.
+- Every other scheduled workflow here is throttled the same way: the smoke test, set to every 30 minutes,
+  ran **2 times in 36 hours** (about 72 expected), and the daily report and nightly rollup ran late or not at
+  all. That is a GitHub-side limit on this repository, not something a cron line can fix.
+- A **manually dispatched** run, on the other hand, starts at once.
+
+So the fix is several independent triggers, one of which does not use GitHub's scheduler at all, plus one place
+that makes sure they cannot pile up.
 
 ## How it works now
 
@@ -42,9 +51,23 @@ makes the data look fresh nor blocks a full one.
    on opening, every 5 minutes, and when a tab comes back to the front. If the data is over **15 minutes**
    old and nothing is running, a sync starts; when it finishes the open page refreshes its own tables. This
    needs no setup and covers the time people are actually looking at the data. (Viewers do not trigger it.)
-2. **GitHub Actions** (`.github/workflows/sync.yml`): a tick every 10 minutes on off-peak minutes
-   (`4,14,24,34,44,54`). It calls `POST /internal/sync/tick` and returns at once instead of holding a runner
-   for the whole sync. Best effort, as above, but it now has many chances instead of one.
+2. **GitHub Actions, as a self-renewing chain** (`.github/workflows/sync.yml`). Because GitHub's scheduler is
+   not dependable here, each run ticks the backend and then **dispatches the next run itself**, which does start
+   promptly. By day a run does 3 ticks, 9 minutes apart (about 27 minutes), then starts its successor, so the
+   backend is asked about every 9 minutes. Overnight (00:00 to 05:59 India time) it ticks once an hour so the
+   free-tier API can sleep and Render's 750 free hours a month are not all used. The old `schedule` cron
+   (`4,34 * * * *`) stays only as a revival if a link ever breaks. Safeguards:
+   - **Outage-proof:** the successor is started even if the backend was down.
+   - **No chain multiplication:** a run does not start a successor if one is already waiting, and the
+     concurrency group allows one running plus one waiting.
+   - **Kill switch:** `gh variable set SYNC_CHAIN --body off` stops it. A run reads the variable when it starts, so
+     the run already in progress starts one last short successor, and that one stops. Restart with
+     `gh variable set SYNC_CHAIN --body on` and `gh workflow run sync.yml`.
+   - Free and unlimited because the repository is **public**. If it ever becomes private, switch the chain off:
+     running 24/7 would use up the free Actions minutes. Use an external scheduler (below) instead.
+   - Run it with short intervals to test: `gh workflow run sync.yml -f ticksPerRun=2 -f tickEveryMinutes=1`.
+   (A run started by hand with other intervals passes them on to its successors, so reset with a plain
+   `gh workflow run sync.yml` afterwards.)
 3. **An external free scheduler** (recommended, section below): the only trigger that does not depend on
    GitHub's scheduler or on someone having the tool open.
 4. **The Sync button**: still there. Pressing it while a sync runs, or just after one finished, reports that
@@ -75,7 +98,7 @@ It is safe to call far more often than you want syncs: if the last full sync is 
 5. Turn on "notify me when the job fails".
 
 Keeping it awake costs hours: Render's free tier gives 750 hours a month and a service that is pinged every
-10 minutes never sleeps (about 744 hours in a 31-day month). That fits if this API is the only free web
+10 minutes never sleeps (about 744 hours in a 31-day month; the GitHub chain's hourly overnight ticks let it sleep part of the night, about 620 hours). That fits if this API is the only free web
 service on the Render account. If it is not, make two jobs instead: every 10 minutes from 06:00 to 23:59 IST
 and every 60 minutes from 00:00 to 05:59 IST (the service then sleeps part of the night).
 
@@ -84,13 +107,14 @@ about a minute). That is harmless: the call still wakes the service and the next
 
 ## Checking that it works
 
-How often is GitHub actually running the workflow?
+Is the chain alive? A new run should appear about every 27 minutes by day (hourly overnight):
 
 ```bash
-gh run list --workflow sync.yml --limit 100 --json createdAt,conclusion
+gh run list --workflow sync.yml --limit 10 --json createdAt,event,status,conclusion
 ```
 
-Count runs per day (target: close to 144 at one every 10 minutes; the old schedule achieved 2 to 5).
+If the newest run is older than an hour in daytime, the chain has broken: start it with `gh workflow run sync.yml`
+(and check that `SYNC_CHAIN` is not `off`: `gh variable list`).
 
 What did the server record? `GET /api/v1/sync/jobs` lists jobs with their `trigger`: `CRON` for a scheduler
 tick, `API` for the tool refreshing itself, `MANUAL` for the button.
