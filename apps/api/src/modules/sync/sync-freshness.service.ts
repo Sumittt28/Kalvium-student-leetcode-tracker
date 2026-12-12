@@ -73,6 +73,7 @@ export class SyncFreshnessService {
     userId?: string | null;
   }): Promise<FreshnessResult> {
     return this.exclusive(async () => {
+      await this.closeAbandonedJobs();
       const minStudents = await this.fullSyncThreshold();
       const now = Date.now();
 
@@ -116,6 +117,25 @@ export class SyncFreshnessService {
   }
 
   // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Mark jobs that were left QUEUED/RUNNING by a restart (or a stall) as FAILED, so the history says what
+   * happened instead of showing a sync "running" for days. They already stopped blocking new syncs after
+   * `STALE_JOB_MS`; this makes the record honest too. A deploy restarts the server and kills any sync in
+   * flight, so this does happen: one was found stuck for 45 minutes on 12 Dec.
+   */
+  private async closeAbandonedJobs(): Promise<void> {
+    const cutoff = new Date(Date.now() - STALE_JOB_MS);
+    const closed = await this.prisma.syncJob.updateMany({
+      where: { status: { in: ['QUEUED', 'RUNNING'] }, createdAt: { lt: cutoff } },
+      data: {
+        status: 'FAILED',
+        finishedAt: new Date(),
+        error: 'Abandoned: the server restarted or the job stalled before it could finish.',
+      },
+    });
+    if (closed.count > 0) this.logger.warn(`Closed ${closed.count} abandoned sync job(s) left running by a restart`);
+  }
 
   private async fullSyncThreshold(): Promise<number> {
     return Math.max(1, Math.ceil((await this.sync.countSyncable()) * FULL_SYNC_SHARE));

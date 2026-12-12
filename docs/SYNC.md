@@ -41,8 +41,8 @@ full sync recent enough, is one already running, or should one start?*
 | `STARTED` | Neither, so exactly one job was created. |
 
 Calls are serialised, so ten people and two schedulers asking at the same instant still start **one** sync.
-A job that is still `RUNNING` after 20 minutes is treated as dead (a server restart leaves it stuck) and no
-longer blocks anything. A re-sync of one student's row is a real job but is **not** a "full sync": it neither
+A job that is still `RUNNING` after 20 minutes is treated as dead (a deploy or restart kills a sync in flight
+and leaves it stuck) and no longer blocks anything; it is marked `FAILED` with the reason so the history is honest. A re-sync of one student's row is a real job but is **not** a "full sync": it neither
 makes the data look fresh nor blocks a full one.
 
 ### The triggers (all free)
@@ -54,7 +54,10 @@ makes the data look fresh nor blocks a full one.
 2. **GitHub Actions, as a self-renewing chain** (`.github/workflows/sync.yml`). Because GitHub's scheduler is
    not dependable here, each run ticks the backend and then **dispatches the next run itself**, which does start
    promptly. By day a run does 3 ticks, 9 minutes apart (about 27 minutes), then starts its successor, so the
-   backend is asked about every 9 minutes. Overnight (00:00 to 05:59 India time) it ticks once an hour so the
+   backend is asked about every 9 minutes. A sync starts only when the last one is more than 8 minutes old, and takes
+   about 3.5 minutes, so in practice a sync runs every **15 to 20 minutes** (the data is rarely older than that
+   while the chain is running). To sync more often, lower `maxAgeMinutes` (the workflow's input; 4 gives a sync
+   about every 9 minutes at roughly 40% duty). Overnight (00:00 to 05:59 India time) it ticks once an hour so the
    free-tier API can sleep and Render's 750 free hours a month are not all used. The old `schedule` cron
    (`4,34 * * * *`) stays only as a revival if a link ever breaks. Safeguards:
    - **Outage-proof:** the successor is started even if the backend was down.

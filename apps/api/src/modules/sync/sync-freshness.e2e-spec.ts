@@ -194,6 +194,33 @@ describe('a job left RUNNING by a server restart', () => {
   });
 });
 
+describe('jobs abandoned by a restart', () => {
+  it('are closed as FAILED once they are past the stale limit, with the reason, so the history is honest', async () => {
+    const dead = await job({ status: 'RUNNING', finishedAgoMs: null, createdAgoMs: STALE_JOB_MS + 5 * MIN });
+    const queued = await job({ status: 'QUEUED', finishedAgoMs: null, createdAgoMs: STALE_JOB_MS + 5 * MIN });
+    await ask(15);
+    for (const j of [dead, queued]) {
+      const row = await prisma.syncJob.findUniqueOrThrow({ where: { id: j.id } });
+      expect(row.status).toBe('FAILED');
+      expect(row.error).toMatch(/Abandoned/);
+      expect(row.finishedAt).not.toBeNull();
+    }
+  });
+
+  it('leaves a job that is merely slow alone', async () => {
+    const slow = await job({ status: 'RUNNING', finishedAgoMs: null, createdAgoMs: 8 * MIN });
+    await ask(15);
+    expect((await prisma.syncJob.findUniqueOrThrow({ where: { id: slow.id } })).status).toBe('RUNNING');
+  });
+
+  it('never counts an abandoned job as a finished sync', async () => {
+    await job({ status: 'RUNNING', finishedAgoMs: null, createdAgoMs: STALE_JOB_MS + 5 * MIN });
+    const r = await ask(15);
+    expect(r.state).toBe('STARTED');
+    expect(r.lastFullSync).toBeNull();
+  });
+});
+
 describe('the job the "Synced X ago" label describes', () => {
   it('is the latest FULL sync even when a one-student re-sync finished more recently', async () => {
     const full = await job({ finishedAgoMs: 40 * MIN });
