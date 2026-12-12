@@ -146,6 +146,8 @@ jobs:
         if: ${{ !cancelled() && vars.SYNC_CHAIN != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job does not check the code out, so `gh` cannot find the repository from git: name it.
+          GH_REPO: ${{ github.repository }}
           MAX_AGE_MINUTES: ${{ github.event.inputs.maxAgeMinutes || '8' }}
           TICKS_PER_RUN: ${{ github.event.inputs.ticksPerRun || '3' }}
           TICK_EVERY_MINUTES: ${{ github.event.inputs.tickEveryMinutes || '9' }}
@@ -161,6 +163,6 @@ jobs:
             echo "A successor run is already waiting (${waiting}); not starting another."
             exit 0
           fi
-          gh workflow run sync.yml --ref "${GITHUB_REF_NAME}" \
+          gh workflow run sync.yml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" \
             -f maxAgeMinutes="${MAX_AGE_MINUTES}" -f ticksPerRun="${TICKS_PER_RUN}" -f tickEveryMinutes="${TICK_EVERY_MINUTES}"
           echo "Started the next run."
