@@ -1,49 +1,65 @@
 name: Scheduled LeetCode Sync
 
-# Asks the backend to sync IF the data is getting old, every ~10 minutes.
+# Keeps the data fresh by asking the backend to sync IF it is getting old (POST /internal/sync/tick),
+# every ~9 minutes by day and hourly overnight.
 #
-# This is one of several triggers, all of which call the same "tick" endpoint (POST /internal/sync/tick):
-#   * this workflow,
-#   * an optional free external scheduler (see docs/SYNC.md: cron-job.org, the most reliable),
-#   * the tool itself, which syncs when someone has it open and the data is over 15 minutes old.
-# The server decides. It starts a sync only if the last full sync is older than `maxAgeMinutes` (8 by
-# default) and none is running, so any number of triggers firing at once still gives one sync, and a
-# tick that arrives too soon does nothing. That is also why the call returns immediately: the runner
-# no longer sits waiting 3-7 minutes for a sync to finish.
+# THE TICK is one of several triggers that all call the same endpoint (see docs/SYNC.md): this workflow,
+# an optional free external scheduler, and the tool itself (which syncs when someone has it open and the
+# data is over 15 minutes old). The server decides: it starts a sync only if the last full sync is older
+# than `maxAgeMinutes` (8) and none is running, so any number of triggers still give one sync, and a tick
+# that arrives too soon does nothing.
 #
-# WHY THE SCHEDULE LOOKS LIKE THIS. GitHub treats `schedule` as best effort. The old schedule asked
-# for ~19 runs a day (every 3 hours, plus hourly through the day); GitHub actually started 2-5 a day,
-# with a median gap of 4.6 hours and a longest silence of 24.9 hours (13 Oct - 11 Dec 2026, 300 runs, all
-# of which succeeded: the runs were not failing, they were simply never started). GitHub documents that
-# scheduled runs are delayed or dropped under load, most of all at the top of the hour. So this uses
-# odd minutes, and many chances, instead of one run on the hour. It improves the odds; it cannot make the
-# schedule reliable. That is what the other triggers are for.
+# WHY IT RENEWS ITSELF INSTEAD OF RELYING ON `schedule`. GitHub treats `schedule` as best effort, and for this
+# repository it is barely working. Measured: the old sync schedule asked for ~19 runs a day and GitHub
+# started 2-5 (300 runs, 13 Oct - 11 Dec: median gap 4.6 h, longest 24.9 h; every started run succeeded, so
+# they were not failing, they were not being started). A tighter schedule made it worse: in the 9 hours after
+# switching to every-10-minutes, GitHub started it ZERO times. Other scheduled workflows here are throttled
+# the same way (the 30-minute smoke test ran 2 times in 36 hours). A manually DISPATCHED run, however, starts
+# at once. So each run does its ticks and then dispatches the next run. The cron below is only a revival
+# for the day a link in the chain breaks.
 #
-# LeetCode's public submission list returns only the 20 most recent entries per student, so submissions
-# can be missed if a very active student submits more than 20 between two syncs. Cron here is UTC.
+# SAFEGUARDS
+#   * Kill switch: `gh variable set SYNC_CHAIN --body off` stops the chain after the current run.
+#     Turn it back on with `--body on` and run the workflow once (Actions tab > Run workflow).
+#   * No chain multiplication: a run does not dispatch a successor if one is already waiting, and the
+#     concurrency group keeps at most one run going and one waiting.
+#   * Overnight (00:00-05:59 IST) it ticks once an hour, so the free-tier API can sleep part of the night and
+#     Render's 750 free instance hours a month are not all used by this one service.
+#   * If the backend is down, the run still dispatches its successor: the chain survives an outage.
+# Actions minutes are free and unlimited for a public repository. If this repository ever becomes private,
+# turn the chain off (above) and use an external scheduler (docs/SYNC.md): 24/7 would exhaust the free minutes.
 on:
   schedule:
-    - cron: '4,14,24,34,44,54 * * * *'
+    - cron: '4,34 * * * *'
   workflow_dispatch:
     inputs:
       maxAgeMinutes:
         description: 'Sync only if the last full sync is older than this many minutes (0 = sync now)'
         required: false
         default: '8'
+      ticksPerRun:
+        description: 'Ticks per run before it starts the next run (daytime)'
+        required: false
+        default: '3'
+      tickEveryMinutes:
+        description: 'Minutes between ticks (daytime)'
+        required: false
+        default: '9'
 
-# One tick at a time. A tick is quick, so a queued one is never worth keeping.
+# One run going, at most one waiting. A waiting run is the successor.
 concurrency:
   group: scheduled-sync
   cancel-in-progress: false
 
 permissions:
   contents: read
+  actions: write # to dispatch the next run
 
 jobs:
   tick:
-    name: Ask for a sync if one is due
+    name: Ask for a sync if one is due, then start the next run
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 75
     steps:
       - name: Validate required secrets
         env:
@@ -57,58 +73,94 @@ jobs:
           [ "$missing" -eq 1 ] && exit 1
           echo "Secrets present."
 
-      - name: POST /internal/sync/tick (with retries for a cold start)
+      - name: Tick the backend (with retries for a cold start)
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           MAX_AGE_MINUTES: ${{ github.event.inputs.maxAgeMinutes || '8' }}
+          TICKS_PER_RUN: ${{ github.event.inputs.ticksPerRun || '3' }}
+          TICK_EVERY_MINUTES: ${{ github.event.inputs.tickEveryMinutes || '9' }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           base="${BACKEND_URL%/}"
           url="${base}/api/v1/internal/sync/tick"
-          echo "Calling ${url} (maxAgeMinutes=${MAX_AGE_MINUTES})"
 
-          # "0" is a real request ("sync now"); anything that is not a number falls back to the default.
-          case "$MAX_AGE_MINUTES" in ''|*[!0-9]*) MAX_AGE_MINUTES=8 ;; esac
+          # Anything that is not a plain number falls back to the default ("0" is a real request: sync now).
+          num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+          MAX_AGE_MINUTES=$(num "$MAX_AGE_MINUTES" 8)
+          TICKS_PER_RUN=$(num "$TICKS_PER_RUN" 3)
+          TICK_EVERY_MINUTES=$(num "$TICK_EVERY_MINUTES" 9)
           body="{\"maxAgeMinutes\":${MAX_AGE_MINUTES}}"
 
-          attempts=5
-          delay=10
-          for i in $(seq 1 "$attempts"); do
-            echo "::group::Attempt ${i}/${attempts}"
-            # The free tier sleeps when idle and takes about a minute to wake: allow for it on the first call.
-            rm -f /tmp/body.txt
-            # curl prints 000 itself when it cannot connect, so the `|| true` only keeps `set -e` from stopping us.
-            http_code=$(curl -sS -o /tmp/body.txt -w '%{http_code}' \
-              --connect-timeout 30 --max-time 150 \
-              -X POST "${url}" \
-              -H "Authorization: Bearer ${CRON_SECRET}" \
-              -H "Content-Type: application/json" \
-              -d "${body}" || true)
-            echo "HTTP ${http_code}"
-            echo "Response body:"; cat /tmp/body.txt 2>/dev/null || true; echo
+          # Overnight (India time) tick once an hour, so the free-tier API can sleep between ticks.
+          hour=$(TZ=Asia/Kolkata date +%H)
+          if [ "$((10#$hour))" -lt 6 ]; then
+            ticks=1; every=55
+            echo "Night hours in India (${hour}:xx): one tick, then wait ${every} minutes."
+          else
+            ticks=$TICKS_PER_RUN; every=$TICK_EVERY_MINUTES
+          fi
+
+          tick_once() {
+            local attempts=5 delay=10 http_code state
+            for i in $(seq 1 "$attempts"); do
+              rm -f /tmp/body.txt
+              # curl prints 000 itself when it cannot connect, so `|| true` only stops us exiting early.
+              # The free tier sleeps when idle and takes about a minute to wake: allow for it on the first call.
+              http_code=$(curl -sS -o /tmp/body.txt -w '%{http_code}' --connect-timeout 30 --max-time 150 \
+                -X POST "${url}" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" \
+                -d "${body}" || true)
+              echo "  attempt ${i}/${attempts}: HTTP ${http_code} $(cat /tmp/body.txt 2>/dev/null)"
+              if [ "$http_code" = "200" ]; then
+                state=$(sed -n 's/.*"state"[[:space:]]*:[[:space:]]*"\([A-Z]*\)".*/\1/p' /tmp/body.txt)
+                echo "Tick answered: ${state:-unknown}"
+                echo "- $(date -u +%H:%M:%S) UTC: **${state:-unknown}**" >> "$GITHUB_STEP_SUMMARY"
+                return 0
+              fi
+              # 401/403 are configuration errors: retrying will not help.
+              if [ "$http_code" = "401" ] || [ "$http_code" = "403" ]; then
+                echo "::error::Unauthorized (${http_code}). Check the CRON_SECRET secret matches the backend."
+                return 2
+              fi
+              if [ "$i" -lt "$attempts" ]; then sleep "$delay"; delay=$((delay * 2)); fi
+            done
+            echo "::error::The sync tick failed after ${attempts} attempts."
+            return 1
+          }
+
+          echo "### Sync ticks (STARTED = a sync was due and began, FRESH = recent enough, RUNNING = one is in progress)" >> "$GITHUB_STEP_SUMMARY"
+          ok=0
+          for n in $(seq 1 "$ticks"); do
+            echo "::group::Tick ${n}/${ticks}"
+            if tick_once; then ok=$((ok + 1)); fi
             echo "::endgroup::"
-
-            if [ "$http_code" = "200" ]; then
-              state=$(sed -n 's/.*"state":"\([A-Z]*\)".*/\1/p' /tmp/body.txt)
-              echo "Tick answered: ${state:-unknown}"
-              {
-                echo "### Sync tick"
-                echo "State: **${state:-unknown}** (STARTED = a sync was due and began, FRESH = data is recent enough, RUNNING = one is already in progress)"
-              } >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            # 401/403 are configuration errors: retrying will not help. Fail loudly now.
-            if [ "$http_code" = "401" ] || [ "$http_code" = "403" ]; then
-              echo "::error::Unauthorized (${http_code}). Check the CRON_SECRET secret matches the backend."
-              exit 1
-            fi
-            if [ "$i" -lt "$attempts" ]; then
-              echo "Retrying in ${delay}s..."
-              sleep "$delay"
-              delay=$((delay * 2))
-            fi
+            # Wait after every tick, the last one included, so the next run starts one interval later.
+            sleep $((every * 60))
           done
+          echo "${ok} of ${ticks} ticks succeeded."
+          [ "$ok" -gt 0 ] || exit 1
 
-          echo "::error::The sync tick failed after ${attempts} attempts."
-          exit 1
+      # Runs even when the ticks failed (an outage must not break the chain), but not when the run was cancelled
+      # and not when the kill switch is off.
+      - name: Start the next run
+        if: ${{ !cancelled() && vars.SYNC_CHAIN != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_AGE_MINUTES: ${{ github.event.inputs.maxAgeMinutes || '8' }}
+          TICKS_PER_RUN: ${{ github.event.inputs.ticksPerRun || '3' }}
+          TICK_EVERY_MINUTES: ${{ github.event.inputs.tickEveryMinutes || '9' }}
+        run: |
+          set -euo pipefail
+          # A successor may already be waiting (the revival cron queues one). Do not add a second.
+          waiting=0
+          for status in queued pending waiting requested; do
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/sync.yml/runs?status=${status}&per_page=1" --jq '.total_count')
+            waiting=$((waiting + n))
+          done
+          if [ "$waiting" -gt 0 ]; then
+            echo "A successor run is already waiting (${waiting}); not starting another."
+            exit 0
+          fi
+          gh workflow run sync.yml --ref "${GITHUB_REF_NAME}" \
+            -f maxAgeMinutes="${MAX_AGE_MINUTES}" -f ticksPerRun="${TICKS_PER_RUN}" -f tickEveryMinutes="${TICK_EVERY_MINUTES}"
+          echo "Started the next run."
